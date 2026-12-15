@@ -11,6 +11,7 @@ plugins {
 
 android {
     namespace = "com.ivy.wallet"
+    testOptions.unitTests.isIncludeAndroidResources = true
     compileSdk = libs.versions.target.sdk.get().toInt()
 
     defaultConfig {

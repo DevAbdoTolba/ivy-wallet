@@ -6,8 +6,6 @@ plugins {
     id("dagger.hilt.android.plugin")
     id("org.jetbrains.kotlin.plugin.serialization")
     id("com.google.devtools.ksp")
-    id("com.google.gms.google-services")
-    id("com.google.firebase.crashlytics")
     id("io.gitlab.arturbosch.detekt")
 }
 
@@ -16,11 +14,11 @@ android {
     compileSdk = libs.versions.target.sdk.get().toInt()
 
     defaultConfig {
-        applicationId = "com.ivy.wallet"
+        applicationId = "com.devabdotolba.ivywallet"
         minSdk = libs.versions.min.sdk.get().toInt()
         targetSdk = libs.versions.target.sdk.get().toInt()
         versionName = libs.versions.version.name.get()
-        versionCode = libs.versions.version.code.get().toInt()
+        versionCode = System.getenv("IVY_BUILD_NUMBER")?.toInt() ?: libs.versions.version.code.get().toInt()
     }
 
     androidResources {
@@ -28,12 +26,6 @@ android {
     }
 
     signingConfigs {
-        getByName("debug") {
-            storeFile = file("../debug.jks")
-            storePassword = "IVY7834!DEbug"
-            keyAlias = "debug"
-            keyPassword = "IVY7834!DEbug"
-        }
 
         create("release") {
             storeFile = file("../sign.jks")
@@ -122,6 +114,9 @@ android {
 }
 
 dependencies {
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.22.0")
+    implementation("androidx.documentfile:documentfile:1.0.1")
+    implementation("androidx.room:room-ktx:2.6.1")
     implementation(projects.feature.attributions)
     implementation(projects.feature.balance)
     implementation(projects.feature.budgets)
@@ -163,7 +158,6 @@ dependencies {
     implementation(libs.bundles.compose)
     implementation(libs.bundles.activity)
     implementation(libs.bundles.google)
-    implementation(libs.bundles.firebase)
     implementation(libs.datastore)
     implementation(libs.androidx.security)
     implementation(libs.androidx.biometrics)
@@ -182,7 +176,17 @@ dependencies {
     implementation(libs.androidx.recyclerview)
 
     testImplementation(libs.bundles.testing)
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.14.1")
     testImplementation(libs.androidx.work.testing)
 
     lintChecks(libs.slack.lint.compose)
+}
+
+tasks.withType<Test>().configureEach {
+    maxHeapSize = "768m"
+    systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
+    listOf("https.proxyHost", "https.proxyPort", "javax.net.ssl.trustStore").forEach { name ->
+        System.getProperty(name)?.let { systemProperty(name, it) }
+    }
 }

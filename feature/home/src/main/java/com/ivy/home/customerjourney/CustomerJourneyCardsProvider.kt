@@ -72,7 +72,6 @@ class CustomerJourneyCardsProvider @Inject constructor(
       addPlannedPaymentCard(),
       didYouKnow_pinAddTransactionWidgetCard(),
       didYouKnow_expensesPieChart(),
-      voteCard()
     )
 
     fun adjustBalanceCard() = CustomerJourneyCardModel(

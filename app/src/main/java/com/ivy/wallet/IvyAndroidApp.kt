@@ -14,6 +14,9 @@ import javax.inject.Inject
  */
 @HiltAndroidApp
 class IvyAndroidApp : Application(), Configuration.Provider {
+    @Inject lateinit var nav: com.ivy.navigation.Navigation
+    @Inject internal lateinit var ledger: com.ivy.wallet.finance.Ledger
+    @Inject internal lateinit var vault: com.ivy.wallet.finance.Vault
     @Inject
     lateinit var workerFactory: HiltWorkerFactory
 
@@ -25,6 +28,7 @@ class IvyAndroidApp : Application(), Configuration.Provider {
     override fun onCreate() {
         super.onCreate()
         appContext = this
+        vault.start()
 
         if (BuildConfig.DEBUG) {
             Timber.plant(DebugTree())

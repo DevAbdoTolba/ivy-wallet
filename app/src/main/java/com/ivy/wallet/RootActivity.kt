@@ -1,5 +1,10 @@
 package com.ivy.wallet
 
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.SecureFlagPolicy
+import com.ivy.wallet.finance.FinanceHost
+import com.ivy.wallet.finance.scheduleScan
 import android.appwidget.AppWidgetManager
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
@@ -24,6 +29,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -44,7 +50,6 @@ import com.ivy.legacy.Constants
 import com.ivy.legacy.IvyWalletCtx
 import com.ivy.legacy.appDesign
 import com.ivy.legacy.utils.activityForResultLauncher
-import com.ivy.legacy.utils.sendToCrashlytics
 import com.ivy.legacy.utils.simpleActivityForResultLauncher
 import com.ivy.navigation.Navigation
 import com.ivy.navigation.NavigationRoot
@@ -102,14 +107,35 @@ class RootActivity : AppCompatActivity(), RootScreen {
             val isSystemInDarkTheme = isSystemInDarkTheme()
 
             LaunchedEffect(isSystemInDarkTheme) {
-                viewModel.start(isSystemInDarkTheme, intent)
+                viewModel.start(isSystemInDarkTheme, intent, savedInstanceState?.getBundle("transaction"))
             }
 
             val appLocked by viewModel.appLocked.collectAsState()
-            when (appLocked) {
-                null -> { // display nothing
+            var admitted by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+            if (appLocked == false) admitted = true
+            if (admitted) {
+                FinanceHost(application as IvyAndroidApp, appLocked == false) {
+                    NavigationRoot(navigation = navigation) { screen ->
+                        IvyUI(
+                            design = appDesign(ivyContext),
+                            includeSurface = screen?.isLegacy ?: true,
+                            timeConverter = timeConverter,
+                            timeProvider = timeProvider,
+                            timeFormatter = timeFormatter,
+                        ) {
+                            IvyNavGraph(screen)
+                        }
+                    }
                 }
-                true -> {
+            }
+            if (appLocked == true) {
+                Dialog(
+                    onDismissRequest = {},
+                    properties = DialogProperties(
+                        dismissOnBackPress = false, dismissOnClickOutside = false,
+                        usePlatformDefaultWidth = false, securePolicy = SecureFlagPolicy.SecureOn
+                    )
+                ) {
                     IvyUI(
                         design = appDesign(ivyContext),
                         timeConverter = timeConverter,
@@ -128,20 +154,6 @@ class RootActivity : AppCompatActivity(), RootScreen {
                         )
                     }
                 }
-
-                false -> {
-                    NavigationRoot(navigation = navigation) { screen ->
-                        IvyUI(
-                            design = appDesign(ivyContext),
-                            includeSurface = screen?.isLegacy ?: true,
-                            timeConverter = timeConverter,
-                            timeProvider = timeProvider,
-                            timeFormatter = timeFormatter,
-                        ) {
-                            IvyNavGraph(screen)
-                        }
-                    }
-                }
             }
 
             IvyMaterial3Theme(
@@ -151,7 +163,7 @@ class RootActivity : AppCompatActivity(), RootScreen {
                 ),
                 isTrueBlack = appDesign(ivyContext).context().theme == Theme.AMOLED_DARK
             ) {
-                dateTimePicker.Content()
+                if (appLocked == false) dateTimePicker.Content()
             }
         }
     }
@@ -333,16 +345,30 @@ class RootActivity : AppCompatActivity(), RootScreen {
 
     override fun onResume() {
         super.onResume()
-        if (viewModel.isAppLockEnabled()) {
-            viewModel.checkUserInactiveTimeStatus()
-        }
+        scheduleScan(this)
     }
 
-    override fun onPause() {
-        super.onPause()
-        if (viewModel.isAppLockEnabled()) {
-            viewModel.startUserInactiveTimeCounter()
+    override fun onSaveInstanceState(outState: Bundle) {
+        (navigation.currentScreen as? com.ivy.navigation.EditTransactionScreen)?.let { screen ->
+            outState.putBundle("transaction", Bundle().apply {
+                putString("type", screen.type.name)
+                putString("draft", screen.draftId.toString())
+                putString("id", screen.initialTransactionId?.toString())
+                putString("account", screen.accountId?.toString())
+                putString("category", screen.categoryId?.toString())
+            })
         }
+        super.onSaveInstanceState(outState)
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (viewModel.isAppLockEnabled()) viewModel.lockApp()
+    }
+
+    override fun onStop() {
+        if (viewModel.isAppLockEnabled() && !isChangingConfigurations) viewModel.lockApp()
+        super.onStop()
     }
 
     private fun authenticateWithOSBiometricsModal(
@@ -380,7 +406,6 @@ class RootActivity : AppCompatActivity(), RootScreen {
             startActivity(browserIntent)
         } catch (e: Exception) {
             e.printStackTrace()
-            e.sendToCrashlytics("Cannot open URL in browser, intent not supported.")
             Toast.makeText(
                 this,
                 "No browser app found. Visit manually: $url",

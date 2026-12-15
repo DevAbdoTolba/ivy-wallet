@@ -25,6 +25,8 @@ import javax.inject.Inject
 
 @Deprecated("Migrate to an UseCase in the domain layer.")
 class LogoutLogic @Inject constructor(
+    private val database: com.ivy.data.db.IvyRoomDatabase,
+    @dagger.hilt.android.qualifiers.ApplicationContext private val context: android.content.Context,
     private val sharedPrefs: SharedPrefs,
     private val navigation: Navigation,
     private val dataObserver: DataObserver,
@@ -56,6 +58,9 @@ class LogoutLogic @Inject constructor(
     }
 
     private suspend fun deleteAllData() {
+        database.finance.clear()
+        context.filesDir.resolve("receipts").deleteRecursively()
+        context.getSharedPreferences("vault", 0).edit().clear().apply()
         accountRepository.deleteAll()
         transactionRepository.deleteAll()
         categoryRepository.deleteAll()

@@ -19,6 +19,7 @@ import timber.log.Timber
 import javax.inject.Inject
 
 class CalcIncomeExpenseAct @Inject constructor(
+    private val spending: com.ivy.data.db.PersonalSpending,
     private val accTrnsAct: AccTrnsAct,
     private val exchangeAct: ExchangeAct
 ) : FPAction<CalcIncomeExpenseAct.Input, IncomeExpensePair>() {
@@ -40,7 +41,7 @@ class CalcIncomeExpenseAct @Inject constructor(
         Pair(
             acc,
             foldTransactions(
-                transactions = trns,
+                transactions = spending.project(trns),
                 valueFunctions = nonEmptyListOf(
                     AccountValueFunctions::income,
                     AccountValueFunctions::expense

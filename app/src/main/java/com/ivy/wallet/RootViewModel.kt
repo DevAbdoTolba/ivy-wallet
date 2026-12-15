@@ -23,14 +23,9 @@ import com.ivy.ui.R
 import com.ivy.wallet.domain.deprecated.logic.notification.TransactionReminderLogic
 import com.ivy.wallet.migrations.MigrationsManager
 import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import timber.log.Timber
-import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 
 @HiltViewModel
@@ -48,15 +43,16 @@ class RootViewModel @Inject constructor(
     companion object {
         const val EXTRA_ADD_TRANSACTION_TYPE = "add_transaction_type_extra"
 
-        const val USER_INACTIVITY_TIME_LIMIT = 60 // Time in seconds
     }
 
-    private var appLockEnabled = false
+    private var started = false
 
     private val _appLocked = MutableStateFlow<Boolean?>(null)
     val appLocked = _appLocked.readOnly()
 
-    fun start(systemDarkMode: Boolean, intent: Intent) {
+    fun start(systemDarkMode: Boolean, intent: Intent, editor: android.os.Bundle? = null) {
+        if (started) return
+        started = true
         viewModelScope.launch {
             TestIdlingResource.increment()
 
@@ -75,12 +71,23 @@ class RootViewModel @Inject constructor(
             TestIdlingResource.increment()
 
             ioThread {
-                appLockEnabled = sharedPrefs.getBoolean(SharedPrefs.APP_LOCK_ENABLED, false)
+                val appLockEnabled = sharedPrefs.getBoolean(SharedPrefs.APP_LOCK_ENABLED, false)
                 // initial app locked state
                 _appLocked.value = appLockEnabled
 
                 if (isOnboardingCompleted()) {
-                    navigateOnboardedUser(intent)
+                    if (editor == null) {
+                        navigateOnboardedUser(intent)
+                    } else {
+                        fun id(key: String) = editor.getString(key)?.let(java.util.UUID::fromString)
+                        nav.navigateTo(MainScreen)
+                        nav.navigateTo(EditTransactionScreen(
+                            initialTransactionId = id("id"),
+                            type = TransactionType.valueOf(requireNotNull(editor.getString("type"))),
+                            draftId = requireNotNull(id("draft")),
+                            accountId = id("account"), categoryId = id("category")
+                        ))
+                    }
                 } else {
                     nav.navigateTo(OnboardingScreen)
                 }
@@ -153,7 +160,7 @@ class RootViewModel @Inject constructor(
 
     // App Lock & UserInactivity --------------------------------------------------------------------
     fun isAppLockEnabled(): Boolean {
-        return appLockEnabled
+        return sharedPrefs.getBoolean(SharedPrefs.APP_LOCK_ENABLED, false)
     }
 
     fun isAppLocked(): Boolean {
@@ -169,39 +176,4 @@ class RootViewModel @Inject constructor(
         _appLocked.value = false
     }
 
-    private val userInactiveTime = AtomicLong(0)
-    private var userInactiveJob: Job? = null
-
-    @Suppress("MagicNumber")
-    fun startUserInactiveTimeCounter() {
-        if (userInactiveJob != null && userInactiveJob!!.isActive) return
-
-        userInactiveJob = viewModelScope.launch(Dispatchers.IO) {
-            while (userInactiveTime.get() < USER_INACTIVITY_TIME_LIMIT &&
-                userInactiveJob != null && !userInactiveJob?.isCancelled!!
-            ) {
-                delay(1000)
-                userInactiveTime.incrementAndGet()
-            }
-
-            if (!isAppLocked()) {
-                lockApp()
-            }
-
-            cancel()
-        }
-    }
-
-    fun checkUserInactiveTimeStatus() {
-        if (userInactiveTime.get() < USER_INACTIVITY_TIME_LIMIT) {
-            if (userInactiveJob != null && userInactiveJob?.isCancelled == false) {
-                userInactiveJob?.cancel()
-                resetUserInactiveTimer()
-            }
-        }
-    }
-
-    fun resetUserInactiveTimer() {
-        userInactiveTime.set(0)
-    }
 }

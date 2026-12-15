@@ -65,7 +65,7 @@ import com.ivy.domain.db.migration.Migration122to123_ExchangeRates
 import com.ivy.domain.db.migration.Migration125to126_Tags
 
 @Database(
-    entities = [
+    entities = [FinanceRow::class,
         AccountEntity::class, TransactionEntity::class, CategoryEntity::class,
         SettingsEntity::class, PlannedPaymentRuleEntity::class,
         UserEntity::class, ExchangeRateEntity::class, BudgetEntity::class,
@@ -78,11 +78,12 @@ import com.ivy.domain.db.migration.Migration125to126_Tags
             spec = IvyRoomDatabase.DeleteSEMigration::class
         )
     ],
-    version = 130,
+    version = 131,
     exportSchema = true
 )
 @TypeConverters(RoomTypeConverters::class)
 abstract class IvyRoomDatabase : RoomDatabase() {
+    abstract val finance: FinanceDao
     abstract val accountDao: AccountDao
     abstract val transactionDao: TransactionDao
     abstract val categoryDao: CategoryDao
@@ -135,7 +136,12 @@ abstract class IvyRoomDatabase : RoomDatabase() {
             Migration126to127_LoanRecordType(),
             Migration127to128_PaidForDateRecord(),
             Migration128to129_DeleteIsDeleted(),
-            Migration129to130_LoanIncludeNote()
+            Migration129to130_LoanIncludeNote(),
+            object : androidx.room.migration.Migration(130, 131) {
+                override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                    db.execSQL("CREATE TABLE finance (kind TEXT NOT NULL, id TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY(kind, id))")
+                }
+            }
         )
 
         @Suppress("SpreadOperator")

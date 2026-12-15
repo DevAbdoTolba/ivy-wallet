@@ -15,11 +15,12 @@ import com.ivy.wallet.domain.pure.transaction.foldTransactionsSuspend
 import javax.inject.Inject
 
 class CalcTrnsIncomeExpenseAct @Inject constructor(
+    private val spending: com.ivy.data.db.PersonalSpending,
     private val exchangeAct: ExchangeAct
 ) : FPAction<CalcTrnsIncomeExpenseAct.Input, IncomeExpenseTransferPair>() {
     override suspend fun Input.compose(): suspend () -> IncomeExpenseTransferPair = suspend {
         foldTransactionsSuspend(
-            transactions = transactions,
+            transactions = spending.project(transactions),
             valueFunctions = nonEmptyListOf(
                 WalletValueFunctions::income,
                 WalletValueFunctions::expense,

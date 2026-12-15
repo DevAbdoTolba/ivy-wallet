@@ -76,7 +76,7 @@ fun BoxWithConstraintsScope.AmountModal(
     amountSpacerTop: Dp = 64.dp,
     onAmountChanged: (Double) -> Unit,
 ) {
-    var amount by remember(id) {
+    var amount by androidx.compose.runtime.saveable.rememberSaveable(id) {
         mutableStateOf(
             if (currency.isNotEmpty()) {
                 initialAmount?.takeIf { it != 0.0 }?.format(currency)
@@ -88,7 +88,7 @@ fun BoxWithConstraintsScope.AmountModal(
         )
     }
 
-    var calculatorModalVisible by remember(id) {
+    var calculatorModalVisible by androidx.compose.runtime.saveable.rememberSaveable(id) {
         mutableStateOf(false)
     }
 

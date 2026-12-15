@@ -14,6 +14,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -235,16 +236,16 @@ private fun BoxWithConstraintsScope.UI(
     hasChanges: Boolean = false,
 
     ) {
-    var chooseCategoryModalVisible by remember { mutableStateOf(false) }
-    var tagModelVisible by remember { mutableStateOf(false) }
+    var chooseCategoryModalVisible by rememberSaveable { mutableStateOf(false) }
+    var tagModelVisible by rememberSaveable { mutableStateOf(false) }
     var categoryModalData: CategoryModalData? by remember { mutableStateOf(null) }
     var accountModalData: AccountModalData? by remember { mutableStateOf(null) }
-    var descriptionModalVisible by remember { mutableStateOf(false) }
-    var deleteTrnModalVisible by remember { mutableStateOf(false) }
-    var changeTransactionTypeModalVisible by remember { mutableStateOf(false) }
-    var amountModalShown by remember { mutableStateOf(false) }
-    var exchangeRateAmountModalShown by remember { mutableStateOf(false) }
-    var accountChangeModal by remember { mutableStateOf(false) }
+    var descriptionModalVisible by rememberSaveable { mutableStateOf(false) }
+    var deleteTrnModalVisible by rememberSaveable { mutableStateOf(false) }
+    var changeTransactionTypeModalVisible by rememberSaveable { mutableStateOf(false) }
+    var amountModalShown by rememberSaveable { mutableStateOf(false) }
+    var exchangeRateAmountModalShown by rememberSaveable { mutableStateOf(false) }
+    var accountChangeModal by rememberSaveable { mutableStateOf(false) }
     val waitModalVisible by remember(backgroundProcessing) {
         mutableStateOf(backgroundProcessing)
     }
@@ -298,6 +299,7 @@ private fun BoxWithConstraintsScope.UI(
             showDuplicateButton = true,
             onDuplicate = onDuplicate
         )
+        com.ivy.ui.FinanceLink("receipt", (screen.initialTransactionId ?: screen.draftId).toString())
 
         Spacer(Modifier.height(32.dp))
 

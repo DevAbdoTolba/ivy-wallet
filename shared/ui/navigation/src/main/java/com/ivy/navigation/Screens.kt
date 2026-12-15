@@ -28,7 +28,8 @@ data class EditTransactionScreen(
     val type: TransactionType,
     // extras
     val accountId: UUID? = null,
-    val categoryId: UUID? = null
+    val categoryId: UUID? = null,
+    val draftId: UUID = UUID.randomUUID()
 ) : Screen {
     override val isLegacy: Boolean
         get() = true

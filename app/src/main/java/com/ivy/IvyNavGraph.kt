@@ -67,7 +67,13 @@ fun BoxWithConstraintsScope.IvyNavGraph(screen: Screen?) {
         is MainScreen -> MainScreen(screen = screen)
         is OnboardingScreen -> OnboardingScreen(screen = screen)
         is ExchangeRatesScreen -> ExchangeRatesScreen()
-        is EditTransactionScreen -> EditTransactionScreen(screen = screen)
+        is EditTransactionScreen -> {
+            val id = screen.initialTransactionId
+            if (id == null) EditTransactionScreen(screen = screen)
+            else com.ivy.wallet.finance.LinkedEntry("transaction", id.toString()) {
+                EditTransactionScreen(screen = screen)
+            }
+        }
         is TransactionsScreen -> TransactionsScreen(screen = screen)
         is PieChartStatisticScreen -> PieChartStatisticScreen(screen = screen)
         is CategoriesScreen -> CategoriesScreen(screen = screen)
@@ -79,7 +85,9 @@ fun BoxWithConstraintsScope.IvyNavGraph(screen: Screen?) {
         is ReportScreen -> ReportScreen(screen = screen)
         is BudgetScreen -> BudgetScreen(screen = screen)
         is LoansScreen -> LoansScreen(screen = screen)
-        is LoanDetailsScreen -> LoanDetailsScreen(screen = screen)
+        is LoanDetailsScreen -> com.ivy.wallet.finance.LinkedEntry("loan", screen.loanId.toString()) {
+            LoanDetailsScreen(screen = screen)
+        }
         is SearchScreen -> SearchScreen(screen = screen)
         is CSVScreen -> CSVScreen(screen = screen)
         FeaturesScreen -> FeaturesScreenImpl()

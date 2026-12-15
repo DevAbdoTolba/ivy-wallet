@@ -1,46 +1,60 @@
 name: APK
-
 on:
   push:
-    branches:
-      - main
+    branches: ['**']
   pull_request:
-
+  workflow_dispatch:
+permissions:
+  contents: read
 jobs:
-  assemble_demo_apk:
+  check:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout GIT
-        uses: actions/checkout@v4
-
-      - name: Setup Java
-        uses: actions/setup-java@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
         with:
-          distribution: 'adopt'
-          java-version: '18'
-
-      - name: Gradle cache
-        uses: gradle/actions/setup-gradle@v4
-
-      - name: Build Demo APK
-        run: ./gradlew assembleDemo
-
-      - name: Upload APK to Github Actions
-        uses: actions/upload-artifact@v4
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - run: ./gradlew :app:testDebugUnitTest :app:assembleDebug --no-configuration-cache
+      - uses: actions/upload-artifact@v4
         with:
-          name: Ivy-Wallet-Demo.apk
-          path: app/build/outputs/apk/demo/app-demo.apk
-
-      - name: Upload APK in Telegram Group
-        if: |
-          github.ref == 'refs/heads/main'
+          name: Ivy-Wallet-preview
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+  publish:
+    needs: check
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency: ivy-release
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build signed release
+        env:
+          STORE: ${{ secrets.SIGNING_STORE_BASE64 }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
         run: |
-          COMMIT_LINK="https://github.com/${GITHUB_REPOSITORY}/commit/${GITHUB_SHA}"
-          COMMIT_MESSAGE=$(curl -s -H "Authorization: token ${{ secrets.GITHUB_TOKEN }}" "https://api.github.com/repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}" | jq -r .commit.message | cut -c 1-100)
-          CAPTION=$'Ivy Wallet Demo APK:\n\n'"$COMMIT_MESSAGE"$'\n... see commit at: '"$COMMIT_LINK"
-          
-          curl -F "chat_id=-1001647280565" \
-               -F "document=@app/build/outputs/apk/demo/app-demo.apk" \
-               -F "reply_to_message_id=16118" \
-               -F "caption=$CAPTION" \
-               https://api.telegram.org/bot${{ secrets.BOTFATHER_TELEGRAM_BOT_TOKEN }}/sendDocument
+          set -eu
+          test -n "$STORE" || { echo "::error::Configure the four release signing secrets in Settings"; exit 1; }
+          trap 'rm -f sign.jks' EXIT
+          printf '%s' "$STORE" | base64 --decode > sign.jks
+          export IVY_BUILD_NUMBER=$((1000 + GITHUB_RUN_NUMBER))
+          ./gradlew :app:assembleRelease --no-configuration-cache
+          cp app/build/outputs/apk/release/app-release.apk Ivy-Wallet.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify Ivy-Wallet.apk
+          sha256sum Ivy-Wallet.apk > Ivy-Wallet.apk.sha256
+      - name: Publish only the current main commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA" || exit 0
+          gh release create "build-$GITHUB_RUN_NUMBER" Ivy-Wallet.apk Ivy-Wallet.apk.sha256 --target "$GITHUB_SHA" --latest --generate-notes

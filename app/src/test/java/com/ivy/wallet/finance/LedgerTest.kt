@@ -1,0 +1,124 @@
+package com.ivy.wallet.finance
+
+import android.app.Application
+import androidx.room.Room
+import com.ivy.base.legacy.Theme
+import com.ivy.data.db.IvyRoomDatabase
+import com.ivy.data.db.entity.AccountEntity
+import com.ivy.data.db.entity.SettingsEntity
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.encodeToString
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33], application = Application::class, manifest = Config.NONE)
+class LedgerTest {
+    private lateinit var ledger: Ledger
+    private val db get() = ledger.db
+    private val wallet = id()
+    private val other = id()
+    private val who = Person("علي")
+    private val now = System.currentTimeMillis()
+
+    @Before fun setup() = runBlocking {
+        ledger = Ledger(Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(),
+            IvyRoomDatabase::class.java).allowMainThreadQueries().build())
+        db.writeSettingsDao.save(SettingsEntity(Theme.LIGHT, "EGP", 0.0, "test"))
+        db.writeAccountDao.save(AccountEntity("Wallet", "EGP", 0, id = wallet.uuid()))
+        db.writeAccountDao.save(AccountEntity("Cash", "EGP", 0, id = other.uuid()))
+        ledger.save("person", who.id, who)
+    }
+
+    @After fun close() { db.close() }
+
+    @Test fun onePaymentMultipleLoansAndRollback() = runBlocking {
+        val a = Part("Books", 90000)
+        val b = Part("Food", 10000)
+        val x = ledger.createLoan(who.id, wallet, a.title, listOf(a), true)
+        val y = ledger.createLoan(who.id, wallet, b.title, listOf(b), true)
+        val tx = ledger.post(wallet, 15000, "Bank")
+        val amounts = listOf(Allocation(x, a.id, 5000), Allocation(y, b.id, 10000))
+        ledger.pay(wallet, who.id, amounts, tx)
+        assertEquals(3, db.transactionDao.findAll().size)
+        assertEquals(2, db.loanRecordDao.findAll().size)
+        assertEquals(-85000L, ledger.balance(wallet, Long.MAX_VALUE))
+        assertTrue(runCatching { ledger.pay(wallet, who.id, amounts, tx) }.isFailure)
+        assertTrue(runCatching { ledger.pay(wallet, who.id, listOf(Allocation(x, a.id, 95000)), replacing = tx) }.isFailure)
+        assertEquals(2, db.loanRecordDao.findAll().size)
+        ledger.undo(tx)
+        assertTrue(db.loanRecordDao.findAll().isEmpty())
+        assertEquals(3, db.transactionDao.findAll().size)
+    }
+
+    @Test fun groupClosureIsAtomicAndIdempotent() = runBlocking {
+        val bill = Bill("Lunch", wallet, "EGP", people = listOf(ME, who.id),
+            items = listOf(Line("Lunch", 90000)), paid = listOf(Movement(ME, SHOP, 90000)))
+        ledger.update(bill)
+        val saved = requireNotNull(ledger.load<Bill>("bill", bill.id))
+        ledger.close(saved)
+        assertEquals(450.0, db.loanDao.findAll().single().amount, 0.0)
+        assertTrue(runCatching { ledger.close(saved) }.isFailure)
+        assertEquals(-90000L, ledger.balance(wallet, Long.MAX_VALUE))
+        val closed = requireNotNull(ledger.load<Bill>("bill", bill.id))
+        assertTrue(closed.closed)
+        assertNotNull(closed.paid.single().tx)
+    }
+
+    @Test fun settledShareDoesNotDuplicateSms() = runBlocking {
+        val tx = ledger.post(wallet, 45000, "Payment")
+        val bill = Bill("Lunch", wallet, "EGP", people = listOf(ME, who.id),
+            items = listOf(Line("Lunch", 90000)), paid = listOf(Movement(ME, SHOP, 90000),
+                Movement(who.id, ME, 45000, tx)))
+        ledger.update(bill)
+        ledger.close(requireNotNull(ledger.load<Bill>("bill", bill.id)))
+        assertTrue(db.loanDao.findAll().isEmpty())
+        assertEquals(-45000L, ledger.balance(wallet, Long.MAX_VALUE))
+        assertEquals(2, db.transactionDao.findAll().size)
+        assertEquals("0.0", db.finance.get("reported", tx)?.body)
+        assertTrue(db.finance.list("reported").any { it.body == "450.0" })
+    }
+
+    @Test fun balanceCheckFeeAndHistory() = runBlocking {
+        val rule = Rule("Bank", "Paid {amount} balance {balance} ref {ref}", Kind.EXPENSE, wallet, trustedBalance = true)
+        val fee = Rule("Bank", "Fee {fee} ref {ref}", Kind.FEE, wallet)
+        ledger.save("rule", rule.id, rule)
+        ledger.save("rule", fee.id, fee)
+        ledger.post(wallet, 100000, "Opening", java.time.Instant.ofEpochMilli(now - 2000))
+        val first = Notice("Bank", "Paid 100 balance 899 ref 1", now)
+        ledger.receive(first)
+        ledger.receive(first.copy(historical = true))
+        assertEquals(2, db.transactionDao.findAll().size)
+        val check = requireNotNull(ledger.load<Checkpoint>("check", first.key))
+        assertEquals("pending", check.state)
+        ledger.calibrate(check, true)
+        assertEquals(89900L, ledger.balance(wallet, Long.MAX_VALUE))
+        ledger.receive(Notice("Bank", "Fee 1 ref 1", now + 1))
+        assertEquals(89900L, ledger.balance(wallet, Long.MAX_VALUE))
+        ledger.receive(Notice("Bank", "Paid 50 balance 847 ref 2", now + 2))
+        assertEquals(84700L, ledger.balance(wallet, Long.MAX_VALUE))
+        assertEquals(1, db.finance.list("week").size)
+    }
+
+    @Test fun transferMirrorAndBackupRoundTrip() = runBlocking {
+        val r = Rule("A", "Sent {amount} id {ref}", Kind.TRANSFER, wallet, other)
+        val alias = Rule("B", "Received {amount} id {ref}", Kind.INCOME, other)
+        ledger.receive(Notice("A", "Sent 47 id ABC", now), r)
+        ledger.receive(Notice("B", "Received 47 id ABC", now + 10), alias)
+        assertEquals(1, db.transactionDao.findAll().size)
+        assertEquals(-4700L, ledger.balance(wallet, Long.MAX_VALUE))
+        assertEquals(4700L, ledger.balance(other, Long.MAX_VALUE))
+        val snapshot = db.snapshot(RuntimeEnvironment.getApplication(), true)
+        db.finance.clear()
+        db.writeTransactionDao.deleteAll()
+        db.replace(codec.decodeFromString<Snapshot>(codec.encodeToString(snapshot)))
+        assertEquals(2, db.finance.list("sms").size)
+        assertEquals(4700L, ledger.balance(other, Long.MAX_VALUE))
+    }
+}

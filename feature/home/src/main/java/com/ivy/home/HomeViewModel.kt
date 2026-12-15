@@ -135,7 +135,7 @@ class HomeViewModel @Inject constructor(
 
     @Composable
     override fun uiState(): HomeState {
-        LaunchedEffect(Unit) {
+        LaunchedEffect(com.ivy.ui.LocalLedgerRevision.current) {
             start()
         }
 

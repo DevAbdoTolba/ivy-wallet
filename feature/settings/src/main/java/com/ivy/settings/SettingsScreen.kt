@@ -239,6 +239,8 @@ private fun BoxWithConstraintsScope.UI(
 
         item {
             SettingsSectionDivider(text = stringResource(R.string.import_export))
+            com.ivy.ui.FinanceLink("backup")
+            com.ivy.ui.FinanceLink("hub")
 
             Spacer(Modifier.height(16.dp))
 
@@ -251,7 +253,7 @@ private fun BoxWithConstraintsScope.UI(
 
             SettingsDefaultButton(
                 icon = R.drawable.ic_vue_security_shield,
-                text = stringResource(R.string.backup_data),
+                text = stringResource(R.string.legacy_export),
                 iconPadding = 8.dp
             ) {
                 onBackupData()

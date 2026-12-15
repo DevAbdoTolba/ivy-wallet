@@ -109,6 +109,7 @@ private fun BoxWithConstraintsScope.UI(
 
         Spacer(Modifier.height(8.dp))
 
+        com.ivy.ui.FinanceLink("people")
         val scrollState = rememberScrollPositionListState(
             key = "loans_lazy_column",
             initialFirstVisibleItemIndex = ivyWalletCtx()

@@ -82,6 +82,7 @@ import javax.inject.Inject
 @SuppressLint("StaticFieldLeak")
 @HiltViewModel
 class EditTransactionViewModel @Inject constructor(
+    private val savedState: androidx.lifecycle.SavedStateHandle,
     @ApplicationContext
     private val context: Context,
     private val toaster: Toaster,
@@ -168,6 +169,7 @@ class EditTransactionViewModel @Inject constructor(
             loadedTransaction = screen.initialTransactionId?.let {
                 trnByIdAct(it)
             } ?: Transaction(
+                id = screen.draftId,
                 accountId = defaultAccountId(
                     screen = screen,
                     accounts = getAccounts
@@ -178,6 +180,20 @@ class EditTransactionViewModel @Inject constructor(
                 toAmount = BigDecimal.ZERO
             )
 
+            val draft = savedState.get<android.os.Bundle>("draft")
+            if (!editMode && draft?.getString("id") == screen.draftId.toString()) {
+                fun id(key: String) = draft.getString(key)?.let(UUID::fromString)
+                loadedTransaction = loadedTransaction().copy(
+                    accountId = id("wallet") ?: loadedTransaction().accountId,
+                    toAccountId = id("toWallet"), categoryId = id("category"),
+                    title = draft.getString("title"), description = draft.getString("description"),
+                    amount = draft.getString("amount")!!.toBigDecimal(),
+                    toAmount = draft.getString("converted")!!.toBigDecimal(),
+                    dateTime = draft.getString("dateTime")?.let(Instant::parse),
+                    dueDate = draft.getString("due")?.let(Instant::parse),
+                    type = TransactionType.valueOf(draft.getString("type")!!)
+                )
+            }
             tags = tagList.await()
             transactionAssociatedTags =
                 tagRepository.findByAssociatedId(AssociationId(loadedTransaction().id)).map(Tag::id)
@@ -400,7 +416,7 @@ class EditTransactionViewModel @Inject constructor(
         customExchangeRateState = if (transaction.toAccountId == null) {
             CustomExchangeRateState()
         } else {
-            val exchangeRate = transaction.toAmount / transaction.amount
+            val exchangeRate = if (transaction.amount.signum() == 0) BigDecimal.ZERO else transaction.toAmount / transaction.amount
             val toAccountCurrency =
                 accounts.find { acc -> acc.id == transaction.toAccountId }?.currency
             CustomExchangeRateState(
@@ -904,6 +920,21 @@ class EditTransactionViewModel @Inject constructor(
     }
 
     private fun saveIfEditMode(closeScreen: Boolean = false) {
+        if (!editMode) loadedTransaction?.let { tx ->
+            savedState["draft"] = android.os.Bundle().apply {
+                putString("id", tx.id.toString())
+                putString("wallet", tx.accountId.toString())
+                putString("toWallet", tx.toAccountId?.toString())
+                putString("category", tx.categoryId?.toString())
+                putString("title", tx.title)
+                putString("description", tx.description)
+                putString("amount", tx.amount.toPlainString())
+                putString("converted", tx.toAmount.toPlainString())
+                putString("dateTime", tx.dateTime?.toString())
+                putString("due", tx.dueDate?.toString())
+                putString("type", tx.type.name)
+            }
+        }
         if (editMode) {
             hasChanges = true
 

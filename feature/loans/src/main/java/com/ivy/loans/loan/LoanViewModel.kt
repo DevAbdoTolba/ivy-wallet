@@ -81,7 +81,7 @@ class LoanViewModel @Inject constructor(
 
     @Composable
     override fun uiState(): LoanScreenState {
-        LaunchedEffect(Unit) {
+        LaunchedEffect(com.ivy.ui.LocalLedgerRevision.current) {
             start()
         }
 

@@ -47,12 +47,13 @@ jobs:
           test -n "$STORE" || { echo "::error::Configure the four release signing secrets in Settings"; exit 1; }
           trap 'rm -f sign.jks' EXIT
           printf '%s' "$STORE" | base64 --decode > sign.jks
-          export IVY_BUILD_NUMBER=$((1000 + GITHUB_RUN_NUMBER))
+          export IVY_BUILD_NUMBER=$((1001 + GITHUB_RUN_NUMBER))
           ./gradlew :app:assembleRelease --no-configuration-cache --max-workers=2 \
             -Dorg.gradle.jvmargs="-Xmx4100m -Dfile.encoding=UTF-8 -XX:ActiveProcessorCount=2" \
             -Pkotlin.compiler.execution.strategy=in-process
           cp app/build/outputs/apk/release/app-release.apk Ivy-Wallet.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify Ivy-Wallet.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs Ivy-Wallet.apk > signer.txt
+          grep -Fx "Signer #1 certificate SHA-256 digest: $(cat scripts/release-cert.sha256)" signer.txt
           sha256sum Ivy-Wallet.apk > Ivy-Wallet.apk.sha256
       - name: Publish only the current main commit
         env:

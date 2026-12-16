@@ -25,6 +25,26 @@ The links become available after the first successful signed release. Test with 
 - افتح حساب الشخص لسداد دين على دفعات أو توزيع دفعة واحدة على عدة بنود. اربط المعاملة البنكية الموجودة لتجنب تسجيل المبلغ مرتين.
 - اختر مجلداً ثابتاً للنسخ الاحتياطية واحفظ عبارة المرور خارج التطبيق. احتفظ بالمجلد كاملاً مع الصور. بعد إعادة التثبيت اختر المجلد وأدخل العبارة ثم اختر أحدث نسخة سليمة. لا يمكن استعادة نسخة مشفرة دون عبارة المرور.
 
+## Try it with sample data · تجربة ببيانات وهمية
+
+Use a separate test wallet starting at **EGP 1,000**. Keep SMS monitoring off and try one of the examples below with sender `Demo`. These actions change the test wallet.
+
+ابدأ بمحفظة تجريبية منفصلة رصيدها **١٠٠٠ جنيه**. اترك متابعة الرسائل مغلقة، واكتب `Demo` في خانة المرسل والصق إحدى الرسالتين فقط. هذه الخطوات تغيّر رصيد محفظة التجربة.
+
+> Paid 120.00 EGP. Fee 2.00 EGP. Balance 878.00 EGP.
+
+> تم خصم ١٢٠٫٠٠ جنيه. رسوم ٢٫٠٠ جنيه. الرصيد ٨٧٨٫٠٠ جنيه.
+
+1. Select **Review → Expense**, select the test wallet and mark the three numbers as **Amount**, **Fee** and **Balance**. Check the preview and choose **Apply once**. Two debits should leave EGP 878.
+2. Start a group with Ali. Split a single EGP 120 meal equally. Link the existing EGP 120 debit as your payment to the merchant. Leave the fee separate. Record an EGP 40 payment from Ali to you and close the group. The wallet should have EGP 918 and Ali should owe you EGP 20.
+3. Open Ali in **People**. Collect EGP 5 in cash into the same wallet. Check for a balance of EGP 923 and EGP 15 outstanding. Use **Back up now** after configuring a test folder and confirm the manual timestamp.
+
+اختر **مراجعة ← مصروف** وحدد محفظة التجربة. علّم الأرقام بالترتيب **المبلغ** ثم **رسوم** ثم **الرصيد**، وراجع الأرقام واختر **تطبيق مرة واحدة**. بعد الخصم والرسوم يتبقى ٨٧٨ جنيهاً.
+
+أنشئ مجموعة مع علي وقسّم وجبة بقيمة ١٢٠ جنيهاً بالتساوي. اربط عملية الخصم الموجودة بقيمة ١٢٠ جنيهاً بدفعتك للمطعم واترك الرسوم منفصلة. سجّل أن علي دفع لك ٤٠ جنيهاً، ثم أغلق المجموعة. يصبح الرصيد ٩١٨ جنيهاً ويتبقى لك عند علي ٢٠ جنيهاً.
+
+افتح حساب علي وسجّل تحصيل ٥ جنيهات نقداً في المحفظة نفسها. يصبح الرصيد ٩٢٣ جنيهاً ويتبقى لك ١٥ جنيهاً. بعد اختيار مجلد تجريبي وتهيئة النسخ الاحتياطي، اختر **نسخ احتياطي الآن** وتحقّق من وقت النسخة اليدوية.
+
 ## Build and publish
 
 Use JDK 17, Android platforms 35 and 36 and build tools 35.0.0. Run `./gradlew :app:testDebugUnitTest :app:assembleDebug --no-configuration-cache`. The preview uses the local Android debug key and the `.debug` package suffix. Install release builds for stable signed updates.

@@ -38,6 +38,39 @@ class LedgerTest {
 
     @After fun close() { db.close() }
 
+    @Test fun bilingualReceiptWalkthroughPreservesCashAndRemainingDebt() = runBlocking {
+        val messages = listOf(
+            "Paid 120.00 EGP. Fee 2.00 EGP. Balance 878.00 EGP." to
+                "Paid {amount} EGP. Fee {fee} EGP. Balance {balance} EGP.",
+            "تم خصم ١٢٠٫٠٠ جنيه. رسوم ٢٫٠٠ جنيه. الرصيد ٨٧٨٫٠٠ جنيه." to
+                "تم خصم {amount} جنيه. رسوم {fee} جنيه. الرصيد {balance} جنيه."
+        )
+        for ((index, example) in messages.withIndex()) {
+            val account = listOf(wallet, other)[index]
+            val rule = Rule("Demo", example.second, Kind.EXPENSE, account, trustedBalance = true)
+            val message = Notice("Demo", example.first, now)
+            ledger.post(account, 100000, "Opening", java.time.Instant.ofEpochMilli(now - 1000))
+            ledger.receive(message, rule)
+            val debits = requireNotNull(ledger.load<Notice>("sms", message.key)).transactions
+            assertEquals(2, debits.size)
+            assertEquals(87800L, ledger.balance(account, Long.MAX_VALUE))
+            assertNull(ledger.load<Checkpoint>("check", message.key))
+            val bill = Bill("Dinner", account, "EGP", people = listOf(ME, who.id),
+                items = listOf(Line("Dinner", 12000)),
+                paid = listOf(Movement(ME, SHOP, 12000, debits.first()), Movement(who.id, ME, 4000)))
+            ledger.update(bill)
+            ledger.close(requireNotNull(ledger.load<Bill>("bill", bill.id)))
+            assertEquals(91800L, ledger.balance(account, Long.MAX_VALUE))
+            val loan = db.loanDao.findAll().single { it.accountId.toString() == account }
+            assertEquals(2000L, loan.amount.units("EGP"))
+            val key = loan.id.toString()
+            val item = requireNotNull(ledger.load<Debt>("debt", key)).parts.single()
+            ledger.pay(account, who.id, listOf(Allocation(key, item.id, 500)))
+            assertEquals(92300L, ledger.balance(account, Long.MAX_VALUE))
+            assertEquals(1500L, remaining(loan, db.loanRecordDao.findAllByLoanId(loan.id), "EGP"))
+        }
+    }
+
     @Test fun onePaymentMultipleLoansAndRollback() = runBlocking {
         val a = Part("Books", 90000)
         val b = Part("Food", 10000)

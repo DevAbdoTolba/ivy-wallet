@@ -16,7 +16,13 @@ if [[ "$actual" != "$repo" ]]; then
 fi
 test "$(gh api "repos/$repo" --jq .full_name)" = "$repo"
 test "$(gh api "repos/$repo" --jq .fork)" = false
-test -z "$(git ls-remote --heads "$url")" || { echo 'Destination already contains branches.' >&2; exit 1; }
+# Use the same identity for the Git API and Git transport, even without a global helper.
+github_git() {
+    git -c credential.https://github.com.helper= \
+        -c 'credential.https://github.com.helper=!gh auth git-credential' "$@"
+}
+heads=$(github_git ls-remote --heads "$url")
+test -z "$heads" || { echo 'Destination already contains branches.' >&2; exit 1; }
 keys="$HOME/.ivy-wallet-signing"
 mkdir -p "$keys"
 if [[ ! -f "$keys/release.jks" ]]; then
@@ -38,4 +44,4 @@ if git remote get-url origin >/dev/null 2>&1; then
 else
     git remote add origin "$url"
 fi
-git push -u origin HEAD:refs/heads/main
+github_git push -u origin HEAD:refs/heads/main

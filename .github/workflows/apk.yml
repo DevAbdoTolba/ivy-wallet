@@ -36,7 +36,17 @@ jobs:
           distribution: temurin
           java-version: 17
       - uses: gradle/actions/setup-gradle@v4
+      - name: Check release signing configuration
+        id: signing
+        env:
+          ENABLED: ${{ secrets.SIGNING_STORE_BASE64 != '' && secrets.SIGNING_KEY_ALIAS != '' && secrets.SIGNING_STORE_PASSWORD != '' && secrets.SIGNING_KEY_PASSWORD != '' }}
+        run: |
+          echo "enabled=$ENABLED" >> "$GITHUB_OUTPUT"
+          if [ "$ENABLED" != true ]; then
+            echo 'Signing secrets are missing. The preview APK is available under Artifacts. The latest signed release is unchanged.' >> "$GITHUB_STEP_SUMMARY"
+          fi
       - name: Build signed release
+        if: steps.signing.outputs.enabled == 'true'
         env:
           STORE: ${{ secrets.SIGNING_STORE_BASE64 }}
           SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
@@ -56,6 +66,7 @@ jobs:
           grep -Fx "Signer #1 certificate SHA-256 digest: $(cat scripts/release-cert.sha256)" signer.txt
           sha256sum Ivy-Wallet.apk > Ivy-Wallet.apk.sha256
       - name: Publish only the current main commit
+        if: steps.signing.outputs.enabled == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

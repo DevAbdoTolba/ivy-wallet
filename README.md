@@ -4,7 +4,7 @@ An independent Android edition based on [Ivy Wallet](https://github.com/Ivy-Apps
 
 **[Download the latest signed APK](https://github.com/DevAbdoTolba/ivy-wallet/releases/latest/download/Ivy-Wallet.apk)** · [Checksum](https://github.com/DevAbdoTolba/ivy-wallet/releases/latest/download/Ivy-Wallet.apk.sha256)
 
-The links become available after the first successful signed release. Test with a copy of your data before using the app for live accounts.
+Find preview APKs under **Artifacts** in [APK builds](https://github.com/DevAbdoTolba/ivy-wallet/actions/workflows/apk.yml). Test with a copy of your data before using the app for live accounts.
 
 ## English
 
@@ -49,6 +49,6 @@ Use a separate test wallet starting at **EGP 1,000**. Keep SMS monitoring off an
 
 Use JDK 17, Android platforms 35 and 36 and build tools 35.0.0. Run `./gradlew :app:testDebugUnitTest :app:assembleDebug --no-configuration-cache`. The preview uses the local Android debug key and the `.debug` package suffix. Install release builds for stable signed updates.
 
-For the initial publication from a Git checkout, run `scripts/publish-wallet.sh` on a trusted computer authenticated with GitHub CLI as DevAbdoTolba. It creates an empty public standalone repository, checks that the destination has the requested canonical name, verifies the existing signing certificate against `scripts/release-cert.sha256`, sets the four Actions secrets and pushes main. Keep an encrypted offline copy of `~/.ivy-wallet-signing` (including `release.jks` and `password`) and restore it on the publishing computer before running the script. Android updates require the original key. The original repository and ivy-wallet-old are never push destinations.
+To enable automatic signed updates after the initial push, use the latest reviewed main checkout with GitHub CLI authenticated as DevAbdoTolba and run `scripts/publish-wallet.sh --signing-only`. This checks the original certificate and repository, configures the four Actions secrets and starts the APK workflow. Preserve an encrypted offline copy of `~/.ivy-wallet-signing` (including `release.jks` and `password`). Android updates require the original key.
 
 The APK workflow tests and builds previews for branches. Successful main builds use SIGNING_STORE_BASE64, SIGNING_STORE_PASSWORD, SIGNING_KEY_ALIAS and SIGNING_KEY_PASSWORD to publish signed releases. Model provenance and licenses live in app/src/main/assets/ocr.

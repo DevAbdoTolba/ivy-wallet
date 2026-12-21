@@ -23,7 +23,7 @@ test "$cert" = "$(cat scripts/release-cert.sha256)" || {
 # A GET for the requested name can follow a redirect to ivy-wallet-old.
 # Create explicitly and require an exact canonical match before configuring secrets or Git.
 actual=$(gh api "repos/$repo" --jq .full_name 2>/dev/null || true)
-if [[ "$actual" != "$repo" ]]; then
+if [[ "$actual" != "$repo" && "${1:-}" != --signing-only ]]; then
     gh api -X POST user/repos -f name=ivy-wallet -F private=false -F auto_init=false --silent
 fi
 test "$(gh api "repos/$repo" --jq .full_name)" = "$repo"
@@ -34,13 +34,25 @@ github_git() {
         -c 'credential.https://github.com.helper=!gh auth git-credential' "$@"
 }
 heads=$(github_git ls-remote --heads "$url")
-test -z "$heads" || { echo 'Destination already contains branches.' >&2; exit 1; }
+if [[ "${1:-}" == --signing-only ]]; then
+    test "$(gh api "repos/$repo" --jq .id)" = 1505037768
+    test "$(gh api "repos/$repo/commits/main" --jq .sha)" = "$(git rev-parse HEAD)" || {
+        echo 'Review the latest main commit before configuring signing.' >&2
+        exit 1
+    }
+else
+    test -z "$heads" || { echo 'Destination already contains branches.' >&2; exit 1; }
+fi
 base64 < "$keys/release.jks" | tr -d '\n' | gh secret set SIGNING_STORE_BASE64 --repo "$repo"
 printf ivy | gh secret set SIGNING_KEY_ALIAS --repo "$repo"
 for secret in SIGNING_STORE_PASSWORD SIGNING_KEY_PASSWORD; do
     tr -d '\n' < "$keys/password" | gh secret set "$secret" --repo "$repo"
 done
 echo "Back up $keys privately to retain signing access for updates."
+if [[ "${1:-}" == --signing-only ]]; then
+    gh workflow run apk.yml --repo "$repo" --ref main
+    exit 0
+fi
 if git remote get-url origin >/dev/null 2>&1; then
     git remote set-url origin "$url"
     git remote set-url --push origin "$url"

@@ -1,15 +1,5 @@
 package com.ivy.wallet.finance
 
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.text.font.FontWeight
-import kotlinx.coroutines.*
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
@@ -18,11 +8,18 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
-import java.io.ByteArrayOutputStream
 import com.ivy.ui.R
+import java.io.ByteArrayOutputStream
 import java.io.File
+import kotlinx.coroutines.*
 
 @Composable
 internal fun Panel.ReceiptScreen(tx: String) {
@@ -97,8 +94,9 @@ internal fun Panel.ReceiptScreen(tx: String) {
     }
     receipt.photos.forEach { hash ->
         var large by rememberSaveable(hash) { mutableStateOf(false) }
-        val bitmap by produceState<Bitmap?>(null, hash, large) {
-            value = withContext(Dispatchers.IO) {
+        var bitmap by remember(hash) { mutableStateOf<Bitmap?>(null) }
+        LaunchedEffect(hash, large) {
+            bitmap = withContext(Dispatchers.IO) {
                 BitmapFactory.decodeFile(app.photo(hash).path, BitmapFactory.Options().apply { inSampleSize = if (large) 1 else 4 })
             }
         }
@@ -118,10 +116,10 @@ internal fun Panel.ReceiptScreen(tx: String) {
         Field(t("Merchant", "التاجر"), merchant) { merchant = it }
         Field(t("Receipt date", "تاريخ الفاتورة"), day) { day = it }
         Field(t("Printed total", "الإجمالي المكتوب"), printed) { printed = it }
-        OutlinedButton({
+        Action(t("Save receipt details", "حفظ تفاصيل الفاتورة")) {
             runTask { ledger.save("receipt", tx, receipt.copy(merchant = merchant, date = day,
                 printedTotal = printed.takeIf { it.isNotBlank() }?.minor(currency))) }
-        }) { Text(t("Save receipt details", "حفظ تفاصيل الفاتورة")) }
+        }
     }
     receipt.lines.forEach { line ->
         Row {

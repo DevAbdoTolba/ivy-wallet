@@ -136,8 +136,11 @@ internal suspend fun Ledger.receive(sms: Notice, selected: Rule? = null, retry: 
         val old = load<Notice>("sms", sms.key)
         if (old != null && (!(retry || selected != null) || old.status != "review")) return@withTransaction
         val link = load<SenderLink>("link", sms.sender)
-        val target = sms.wallet ?: link?.wallet
-        if (selected != null && link != null) require(selected.wallet == link.wallet)
+        // A sender can be moved while a message is still awaiting approval.
+        // Only an explicit confirmation can post that message to its original account.
+        val target = old?.wallet ?: link?.wallet ?: sms.wallet
+        if (retry && selected == null && (link == null || link.wallet != target)) return@withTransaction
+        if (selected != null && link != null) require(selected.wallet == target)
         val session = if (sms.historical) null else sms.group ?: ActiveBill.id
         val rules = selected?.let { listOf(it) } ?: rows.list("rule").map { it.read<Rule>() }
         val candidates = rules.filter { it.sender == sms.sender &&

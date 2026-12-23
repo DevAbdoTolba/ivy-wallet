@@ -6,12 +6,8 @@ import android.view.ViewGroup
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.BroadcastFrameClock
 import androidx.compose.runtime.Recomposer
-import androidx.compose.ui.platform.ComposeView
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.launch
 import androidx.compose.ui.node.RootForTest
+import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -25,6 +21,11 @@ import com.ivy.legacy.IvyWalletCtx
 import com.ivy.legacy.appDesign
 import com.ivy.ui.LocalWalletSms
 import com.ivy.wallet.IvyAndroidApp
+import java.time.Duration
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -34,7 +35,6 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
-import java.time.Duration
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = IvyAndroidApp::class)
@@ -126,6 +126,29 @@ class WalletSmsUiTest {
             t.text == label("All messages reviewed", "تمت مراجعة جميع الرسائل")
         } == true }
         runBlocking { assertEquals(-6500L, app.ledger.balance(key, Long.MAX_VALUE)) }
+
+        val monitor = label("Watch new messages", "متابعة الرسائل الجديدة")
+        fun waitForToggle(text: String, enabled: Boolean) {
+            waitFor(text) { node ->
+                node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == text } == true &&
+                    node.config.getOrNull(SemanticsProperties.ToggleableState) ==
+                    if (enabled) androidx.compose.ui.state.ToggleableState.On else androidx.compose.ui.state.ToggleableState.Off
+            }
+        }
+        click(monitor)
+        waitForToggle(monitor, false)
+        runBlocking { assertEquals(null, app.ledger.load<Long>("sender", "Bank-EG")) }
+        click(monitor)
+        waitForToggle(monitor, true)
+        runBlocking { assertTrue(app.ledger.load<Long>("sender", "Bank-EG") != null) }
+
+        val automatic = label("Auto-post learned messages", "تسجيل الرسائل المعروفة تلقائياً")
+        click(automatic)
+        waitForToggle(automatic, true)
+        runBlocking {
+            app.ledger.receive(Notice("Bank-EG", label("Paid 40 EGP", "تم خصم ٤٠ جنيه"), System.currentTimeMillis()))
+            assertEquals(-10500L, app.ledger.balance(key, Long.MAX_VALUE))
+        }
         controller.pause().stop().destroy()
         recomposer.cancel()
         scope.cancel()

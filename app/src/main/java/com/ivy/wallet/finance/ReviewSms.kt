@@ -18,6 +18,7 @@ import androidx.room.withTransaction
 import com.ivy.design.l0_system.UI
 import com.ivy.design.l0_system.style
 import com.ivy.ui.R
+import com.ivy.wallet.ui.theme.components.IvyButton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -86,23 +87,27 @@ internal fun Panel.InboxMessages(messages: List<Notice>, checks: List<Checkpoint
                         style = UI.typo.c.style(color = UI.colors.pureInverse.copy(alpha = .75f)))
                     Text(msg.body, style = UI.typo.b2.style(fontWeight = FontWeight.Normal))
                     if (msg.status == "review") {
-                        if (parsed != null && rule != null) Text(summary(rule, parsed), style = UI.typo.b2.style())
+                        if (parsed != null) Text(summary(rule, parsed), style = UI.typo.b2.style())
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             TextButton({ runTask { ledger.ignore(msg) } }) { Text(label(Kind.IGNORE)) }
-                            if (parsed != null && rule != null && rule.kind != Kind.IGNORE) {
+                            if (parsed != null && rule.kind != Kind.IGNORE) {
                                 TextButton({ go("teach/" + msg.key) }) { Text(t("Edit", "تعديل")) }
-                                Button({ runTask { ledger.receive(msg, rule) } }, enabled = !busy) {
-                                    Text(t("Confirm", "تأكيد"))
+                                IvyButton(text = t("Confirm", "تأكيد"), enabled = !busy, hasGlow = false) {
+                                    runTask { ledger.receive(msg, rule) }
                                 }
                             } else {
-                                Button({ go("teach/" + msg.key) }) { Text(t("Review", "مراجعة")) }
+                                IvyButton(text = t("Review", "مراجعة"), hasGlow = false) { go("teach/" + msg.key) }
                             }
                         }
                     }
                 }
             }
         }
-        if (pending.isNotEmpty() && rules.isNotEmpty() && tab == "review") {
+        if (tab == "review" && pending.any { sms ->
+                sms.reason != "confirm" && rules.values.any { rule ->
+                    rule.sender == sms.sender && links[sms.sender]?.wallet == rule.wallet
+                }
+            }) {
             TextButton({ runTask { withContext(Dispatchers.IO) {
                 pending.asReversed().forEach { ledger.receive(it, retry = true) }
             } } }) { Text(t("Apply saved rules to pending SMS", "تطبيق القوالب على الرسائل المعلقة")) }
@@ -165,13 +170,14 @@ internal fun Panel.TeachScreen(path: String) {
         return
     }
     val linked = links[sender]
-    val original = source?.takeIf { editing || linked == null || it.wallet == linked.wallet }
+    val assigned = sms?.wallet ?: linked?.wallet
+    val original = source?.takeIf { editing || assigned == null || it.wallet == assigned }
     val suggestion = remember(sms) { sms?.let { suggestedPattern(it.body) }.orEmpty() }
     var pattern by rememberSaveable(stateSaver = TextFieldValue.Saver) {
         mutableStateOf(TextFieldValue(original?.pattern ?: suggestion))
     }
     var wallet by rememberSaveable {
-        mutableStateOf(original?.wallet ?: linked?.wallet ?: sms?.wallet ?: accounts.singleOrNull()?.id?.toString().orEmpty())
+        mutableStateOf(original?.wallet ?: assigned ?: accounts.singleOrNull()?.id?.toString().orEmpty())
     }
     var destination by rememberSaveable { mutableStateOf(original?.destination.orEmpty()) }
     var kind by rememberSaveable { mutableStateOf(original?.kind ?: when {
@@ -191,7 +197,9 @@ internal fun Panel.TeachScreen(path: String) {
             color = MaterialTheme.colorScheme.error)
     }
     if (linked == null || editing) Wallet(wallet) { wallet = it }
-    else Caption(t("Wallet · ", "المحفظة · ") + walletName(wallet))
+    else if (wallet != linked.wallet) {
+        Caption(t("Received before the sender moved · ", "وصلت قبل نقل المرسل · ") + walletName(wallet))
+    } else Caption(t("Wallet · ", "المحفظة · ") + walletName(wallet))
     Choices(Kind.entries.map { it.name to label(it) }, kind.name) { kind = Kind.valueOf(it) }
     AnimatedVisibility(kind == Kind.TRANSFER) {
         Column {
@@ -207,7 +215,7 @@ internal fun Panel.TeachScreen(path: String) {
     AnimatedVisibility(details || parsed == null && kind != Kind.IGNORE) {
         Column {
             Caption(t("Select a value, then choose its label below.", "حدّد قيمة ثم اختر نوعها أدناه."))
-            OutlinedTextField(pattern, { pattern = it }, Modifier.fillMaxWidth(), shape = UI.shapes.r3)
+            MessageField(pattern, hint = null) { pattern = it }
             val roles = listOf(t("Amount", "المبلغ"), label(Kind.FEE), label(Kind.BALANCE),
                 t("Reference", "المرجع"), t("Merchant", "التاجر"), t("Date", "تاريخ"), t("Other", "متغير"))
             Choices(fields.mapIndexed { i, role -> role to roles[i] }, "") { role ->

@@ -4,6 +4,7 @@ import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -28,10 +29,31 @@ fun AddPrimaryAttributeButton(
     text: String,
     onClick: () -> Unit
 ) {
+    AddPrimaryAttributeButton(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        icon = icon,
+        onClick = onClick
+    ) {
+        Text(
+            text = text,
+            style = UI.typo.b2.style(
+                color = UI.colors.pureInverse,
+                fontWeight = FontWeight.Bold
+            )
+        )
+    }
+}
+
+/** A content slot lets the same button show a subtitle or a count. */
+@Composable
+fun AddPrimaryAttributeButton(
+    modifier: Modifier,
+    @DrawableRes icon: Int,
+    onClick: () -> Unit,
+    content: @Composable RowScope.() -> Unit
+) {
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp)
+        modifier = modifier
             .clip(UI.shapes.r4)
             .background(UI.colors.medium, UI.shapes.r4)
             .clickable(onClick = onClick)
@@ -44,13 +66,7 @@ fun AddPrimaryAttributeButton(
 
         Spacer(Modifier.width(8.dp))
 
-        Text(
-            text = text,
-            style = UI.typo.b2.style(
-                color = UI.colors.pureInverse,
-                fontWeight = FontWeight.Bold
-            )
-        )
+        content()
     }
 }
 

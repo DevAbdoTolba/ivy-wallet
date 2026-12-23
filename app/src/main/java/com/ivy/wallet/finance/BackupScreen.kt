@@ -1,21 +1,16 @@
 package com.ivy.wallet.finance
 
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.text.font.FontWeight
-import kotlinx.coroutines.*
 import android.content.Intent
-import com.ivy.ui.R
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalContext
+import com.ivy.ui.R
+import kotlinx.coroutines.*
 
 @Composable
 internal fun Panel.BackupSummary() {
@@ -86,10 +81,12 @@ internal fun Panel.BackupScreen() {
     }
     Section(t("Recovery points", "نقاط الاستعادة") + " · " + copies.size)
     copies.forEachIndexed { i, copy ->
-        OutlinedButton({ chosen = copy }) {
-            Text((if (i == 0) "★ " else "") + dateText(copy.time) +
-                if (copy.manual) t(" · Manual", " · يدوية") else t(" · Automatic", " · تلقائية"))
-        }
+        OptionRow(
+            R.drawable.ic_vue_files_folder_cloud,
+            dateText(copy.time),
+            if (copy.manual) t("Manual", "يدوية") else t("Automatic", "تلقائية"),
+            if (i == 0) t("Latest", "الأحدث") else ""
+        ) { chosen = copy }
     }
     chosen?.let { copy ->
         AlertDialog(onDismissRequest = { chosen = null },

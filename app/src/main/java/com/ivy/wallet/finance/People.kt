@@ -1,21 +1,18 @@
 package com.ivy.wallet.finance
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.text.font.FontWeight
-import kotlinx.coroutines.*
-import com.ivy.data.model.LoanType
-import com.ivy.data.db.entity.TransactionEntity
 import com.ivy.base.model.TransactionType
-import kotlinx.serialization.encodeToString
+import com.ivy.data.db.entity.TransactionEntity
+import com.ivy.data.model.LoanType
 import com.ivy.ui.R
-import androidx.compose.animation.AnimatedVisibility
+import kotlinx.coroutines.*
+import kotlinx.serialization.encodeToString
 
 @Composable
 internal fun Panel.AddPerson(onAdd: (String) -> Unit = {}) {
@@ -144,10 +141,10 @@ internal fun Panel.LoanScreen(who: String) {
         Field(t("Item", "البند"), label) { label = it }
         Field(t("Item price", "قيمة البند"), amount) { amount = it }
         val value = runCatching { amount.minor(currency) }.getOrNull() ?: 0L
-        OutlinedButton({
+        Action(t("Add item", "إضافة بند"), enabled = value > 0 && label.isNotBlank()) {
             partsText = codec.encodeToString(parts + Part(label, value))
             label = ""; amount = ""
-        }, enabled = value > 0 && label.isNotBlank()) { Text(t("Add item", "إضافة بند")) }
+        }
     }
     if (parts.isNotEmpty()) Text(t("Allocated ", "الموزع ") + parts.sumOf { it.amount }.show(currency))
     Toggle(t("Record in wallet", "تسجيل في المحفظة"), advance) { advance = it }

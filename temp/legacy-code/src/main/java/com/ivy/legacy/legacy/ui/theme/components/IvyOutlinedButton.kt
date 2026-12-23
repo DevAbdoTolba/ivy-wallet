@@ -41,6 +41,7 @@ fun IvyOutlinedButton(
     borderColor: Color = UI.colors.medium,
     textColor: Color = UI.colors.pureInverse,
     padding: Dp = 12.dp,
+    horizontalPadding: Dp = 24.dp,
     onClick: () -> Unit,
 ) {
     val pure = UI.colors.pure
@@ -68,7 +69,7 @@ fun IvyOutlinedButton(
             )
             Spacer(Modifier.width(4.dp))
         } else {
-            Spacer(Modifier.width(24.dp))
+            Spacer(Modifier.width(horizontalPadding))
         }
 
         Text(
@@ -80,7 +81,7 @@ fun IvyOutlinedButton(
             ),
         )
 
-        Spacer(Modifier.width(24.dp))
+        Spacer(Modifier.width(horizontalPadding))
     }
 }
 

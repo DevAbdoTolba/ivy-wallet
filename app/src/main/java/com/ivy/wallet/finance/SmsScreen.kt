@@ -7,7 +7,6 @@ import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -20,8 +19,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -29,10 +28,12 @@ import androidx.room.withTransaction
 import com.ivy.design.l0_system.UI
 import com.ivy.design.l0_system.style
 import com.ivy.ui.R
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import com.ivy.wallet.ui.theme.components.IvyIcon
+import com.ivy.wallet.ui.theme.components.IvySwitch
 import java.time.LocalDate
 import java.time.ZoneId
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 internal data class WalletStatus(val linked: List<String>, val watching: Int, val pending: Int)
 
@@ -41,7 +42,9 @@ internal fun smsStatus(data: List<com.ivy.data.db.FinanceRow>): Map<String, Wall
     val active = data.filter { it.kind == "sender" }.map { it.id }.toSet()
     val pending = data.asSequence().filter { it.kind == "sms" && it.body.contains("\"status\":\"review\"") }
         .map { it.read<Notice>() }.groupingBy { it.wallet ?: links[it.sender]?.wallet }.eachCount()
-    return links.keys.groupBy { links.getValue(it).wallet }.mapValues { (id, names) ->
+    val linked = links.keys.groupBy { links.getValue(it).wallet }
+    return (linked.keys + pending.keys.filterNotNull()).associateWith { id ->
+        val names = linked[id].orEmpty()
         WalletStatus(names, names.count { it in active }, pending[id] ?: 0)
     }
 }
@@ -66,7 +69,7 @@ internal fun Panel.WalletSms(wallet: String, tint: Color, compact: Boolean) {
         .clickable(role = Role.Button) { go("sms/$wallet") }
         .animateContentSize().heightIn(min = 40.dp).padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        Icon(painterResource(R.drawable.ic_vue_messages_msg_text), null, Modifier.size(18.dp), tint)
+        IvyIcon(Modifier.size(18.dp), R.drawable.ic_vue_messages_msg_text, tint)
         Spacer(Modifier.width(6.dp))
         Text(text, style = UI.typo.c.style(color = tint, fontWeight = FontWeight.ExtraBold),
             maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -98,11 +101,16 @@ private fun Panel.PermissionRow(onChange: () -> Unit = {}) {
 }
 
 @Composable
-internal fun Toggle(label: String, checked: Boolean, change: (Boolean) -> Unit) {
+internal fun Toggle(label: String, checked: Boolean, detail: String = "", change: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().clip(UI.shapes.r3).toggleable(checked, role = Role.Switch, onValueChange = change)
-        .padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, Modifier.weight(1f), style = UI.typo.b2.style(fontWeight = FontWeight.Bold))
-        Switch(checked = checked, onCheckedChange = null)
+        .heightIn(min = 48.dp).padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(label, style = UI.typo.b2.style(fontWeight = FontWeight.Bold))
+            if (detail.isNotBlank()) {
+                Text(detail, style = UI.typo.c.style(color = UI.colors.pureInverse.copy(alpha = .75f)))
+            }
+        }
+        IvySwitch(Modifier.clearAndSetSemantics {}, enabled = checked, onEnabledChange = change)
     }
 }
 
@@ -149,8 +157,8 @@ internal fun Panel.SenderPicker(initial: String) {
     Wallet(wallet) { wallet = it }
     PermissionRow { attempt++ }
     Field(t("Find or enter a sender", "ابحث عن المرسل أو اكتب اسمه"), input) { input = it; limit = 12 }
-    Caption(t("Tap a sender to link it. You approve each transaction by default.",
-        "اضغط على اسم المرسل لربطه. ستراجع كل معاملة قبل تسجيلها."))
+    Caption(if (canRead()) t("Choose a sender. You approve each payment.", "اختر المرسل. تراجع كل دفعة قبل تسجيلها.")
+        else t("Enter the name exactly as it appears in SMS.", "اكتب اسم المرسل كما يظهر في الرسائل."))
     LaunchedEffect(attempt) {
         names = if (canRead()) runCatching { recentSenders(app) }.getOrDefault(emptyList()) else emptyList()
     }
@@ -181,12 +189,12 @@ internal fun Panel.SmsScreen(wallet: String) {
     val checks = remember(rows, wallet) {
         rows.of<Checkpoint>("check").values.filter { wallet.isBlank() || it.wallet == wallet }.sortedByDescending { it.time }
     }
-    if (wallet.isNotEmpty()) Section(walletName(wallet))
     if (senders.isEmpty() && messages.isEmpty() && checks.isEmpty()) {
         if (wallet.isBlank()) Section(t("Link a sender", "ربط مرسل"))
         SenderPicker(wallet)
         return
     }
+    if (wallet.isNotEmpty()) Section(walletName(wallet))
     var permissions by remember { mutableIntStateOf(0) }
     PermissionRow { permissions++ }
     val canScan = remember(permissions) { canRead() }
@@ -220,7 +228,6 @@ internal fun Panel.SenderScreen(id: String) {
     val scan = rows.find { it.kind == "scan" && it.id == sender }?.read<Long>()
     val rules = remember(rows, sender) { rows.of<Rule>("rule").values.filter { it.sender == sender } }
     val messages = remember(rows, sender) { notices.filter { it.sender == sender } }
-    Section(sender)
     var wallet by rememberSaveable(link?.wallet) { mutableStateOf(link?.wallet.orEmpty()) }
     Wallet(wallet) { wallet = it }
     if (wallet != link?.wallet && wallet.isNotEmpty()) {
@@ -232,31 +239,30 @@ internal fun Panel.SenderScreen(id: String) {
     }
     var refresh by remember { mutableIntStateOf(0) }
     PermissionRow { refresh++ }
-    Toggle(t("Watch new messages", "متابعة الرسائل الجديدة"), active) { enabled ->
+    val read = remember(refresh, active, scan) { canRead() }
+    val status = when {
+        !active -> t("Paused", "متوقف")
+        !read -> t("Waiting for SMS permission", "بانتظار إذن قراءة الرسائل")
+        scan == null -> t("Waiting for the first scan", "بانتظار أول فحص")
+        else -> t("Last checked · ", "آخر فحص · ") + dateText(scan)
+    }
+    Toggle(t("Watch new messages", "متابعة الرسائل الجديدة"), active, status) { enabled ->
         runTask(done = { if (enabled) scheduleScan(app) }) {
             if (enabled) connectOrResume(sender, link)
             else ledger.rows.remove("sender", sender)
         }
     }
-    val read = remember(refresh, active, scan) { canRead() }
-    Caption(when {
-        !active -> t("Paused. Previous messages are saved.", "متوقف. احتفظنا بالرسائل السابقة.")
-        !read -> t("Waiting for SMS permission", "بانتظار إذن قراءة الرسائل")
-        scan == null -> t("Waiting for the first scan", "بانتظار أول فحص")
-        else -> t("Last checked · ", "آخر فحص · ") + dateText(scan)
-    })
     if (link != null) {
-        Toggle(t("Auto-post learned messages", "تسجيل الرسائل المعروفة تلقائياً"), link.automatic) { enabled ->
+        val mode = if (link.automatic) t("New formats still need approval.", "تحتاج الصيغ الجديدة إلى موافقتك.")
+            else t("You approve each payment.", "تراجع كل دفعة قبل تسجيلها.")
+        Toggle(t("Auto-post learned messages", "تسجيل الرسائل المعروفة تلقائياً"), link.automatic, mode) { enabled ->
             runTask { ledger.save("link", sender, link.copy(automatic = enabled)) }
         }
-        Caption(if (link.automatic) t("Only your saved rules can post. Other messages wait for you.",
-            "يتم تطبيق القوالب المحفوظة فقط. بقية الرسائل بانتظار مراجعتك.")
-            else t("Confirm each payment before your balance changes.", "أكّد كل معاملة قبل تغيير الرصيد."))
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        TextButton({ go("history/$id") }, enabled = read) { Text(t("Older SMS", "رسائل سابقة")) }
-        TextButton({ go("paste/$id") }) { Text(t("Paste", "لصق")) }
-        TextButton({ scheduleScan(app) }, enabled = active && read) { Text(t("Scan now", "فحص الآن")) }
+        if (read) TextButton({ go("history/$id") }) { Text(t("Older SMS", "رسائل سابقة")) }
+        TextButton({ go("paste/$id") }) { Text(t("Paste SMS", "لصق رسالة")) }
+        if (active && read) TextButton({ scheduleScan(app) }) { Text(t("Scan now", "فحص الآن")) }
     }
     val keys = remember(messages) { messages.map { it.key }.toSet() }
     InboxMessages(messages, remember(rows, keys) { rows.of<Checkpoint>("check").values.filter { it.source in keys }.sortedByDescending { it.time } })
@@ -336,7 +342,7 @@ internal fun Panel.PasteScreen(id: String) {
     var body by rememberSaveable { mutableStateOf("") }
     if (id.isEmpty()) Field(t("Sender", "المرسل"), sender) { sender = it }
     else Section(sender)
-    Field(t("Paste a transaction message", "الصق رسالة معاملة"), body) { body = it }
+    Field(t("Paste a transaction message", "الصق رسالة معاملة"), body, multiline = true) { body = it }
     if (blocked(body)) Caption(t("Security codes are excluded", "لا تُسجل رموز الأمان"))
     Action(t("Review", "مراجعة"), body.isNotBlank() && sender.isNotBlank() && !blocked(body)) {
         val msg = Notice(sender.trim(), body, System.currentTimeMillis())

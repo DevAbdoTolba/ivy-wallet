@@ -15,8 +15,10 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import android.widget.Toast
+import android.net.Uri
+import androidx.compose.ui.text.style.TextOverflow
+import com.ivy.design.system.colors.IvyColors
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.animation.*
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -27,10 +29,7 @@ import com.ivy.design.l0_system.UI
 import com.ivy.design.l0_system.style
 import com.ivy.wallet.ui.theme.components.IvyToolbar
 import com.ivy.ui.R
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.room.InvalidationTracker
 import com.ivy.data.db.FinanceRow
 import com.ivy.data.db.entity.*
@@ -228,13 +227,25 @@ private fun WalletPage(
         titleLarge = UI.typo.b1, titleMedium = UI.typo.b2,
         labelLarge = UI.typo.b2.copy(fontWeight = FontWeight.Bold)
     )
-    MaterialTheme(typography = typography) {
+    val colors = MaterialTheme.colorScheme
+    MaterialTheme(
+        typography = typography,
+        colorScheme = if (UI.colors.isLight) colors else colors.copy(
+            primary = IvyColors.Purple.extraLight,
+            onPrimary = UI.colors.pure
+        )
+    ) {
         Surface(Modifier.fillMaxSize(), color = UI.colors.pure, contentColor = UI.colors.pureInverse) {
             Column(Modifier.systemBarsPadding().imePadding()) {
                 IvyToolbar(onBack = { if (!p.busy && unlocked) p.back() }) {
                     Spacer(Modifier.width(16.dp))
-                    Text(p.title(section), Modifier.weight(1f),
-                        style = UI.typo.b1.style(fontWeight = FontWeight.ExtraBold))
+                    Text(
+                        text = if (section == "vendor") Uri.decode(key) else p.title(section),
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = UI.typo.b1.style(fontWeight = FontWeight.ExtraBold)
+                    )
                     if (p.busy || !p.ready) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
                     Spacer(Modifier.width(20.dp))
                 }
@@ -284,8 +295,9 @@ private fun WalletPage(
 internal fun LinkedEntry(kind: String, id: String, legacy: @Composable () -> Unit) {
     val app = androidx.compose.ui.platform.LocalContext.current.applicationContext as IvyAndroidApp
     val revision = com.ivy.ui.LocalLedgerRevision.current
-    val target by produceState<String?>(null, kind, id, revision) {
-        value = if (kind == "loan") app.ledger.load<Debt>("debt", id)?.person.orEmpty()
+    var target by remember(kind, id) { mutableStateOf<String?>(null) }
+    LaunchedEffect(kind, id, revision) {
+        target = if (kind == "loan") app.ledger.load<Debt>("debt", id)?.person.orEmpty()
         else app.ledger.load<String>("used", id).orEmpty()
     }
     when (target) {

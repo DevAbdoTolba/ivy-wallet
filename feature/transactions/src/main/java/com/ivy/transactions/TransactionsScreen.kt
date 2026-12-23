@@ -677,7 +677,7 @@ private fun Header(
             )
         }
 
-        if (account != null) {
+        if (account != null && com.ivy.ui.LocalOpenFinance.current != null) {
             Row(Modifier.padding(start = 24.dp, top = 8.dp, end = 24.dp)) {
                 com.ivy.ui.LocalWalletSms.current(account.id.toString(), contrastColor, false)
             }

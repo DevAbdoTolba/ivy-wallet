@@ -1,29 +1,29 @@
 package com.ivy.wallet.finance
 
-import androidx.compose.foundation.horizontalScroll
-import androidx.room.withTransaction
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.text.font.FontWeight
-import kotlinx.coroutines.*
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.text.StaticLayout
 import android.text.TextPaint
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
+import androidx.room.withTransaction
 import com.ivy.base.model.TransactionType
 import com.ivy.data.db.entity.TransactionEntity
-import java.io.File
+import com.ivy.design.l0_system.UI
+import com.ivy.domain.legacy.ui.theme.components.ListItem
 import com.ivy.ui.R
-import androidx.compose.animation.AnimatedVisibility
+import java.io.File
+import kotlinx.coroutines.*
 
 @Composable
 internal fun Panel.GroupsScreen(tx: String) {
@@ -121,12 +121,13 @@ internal fun Panel.ItemEditor(currency: String, current: Line?, save: (Line) -> 
             Field(t("Quantity", "الكمية"), qty) { qty = it }
             val amount = runCatching { price.minor(currency) }.getOrNull()
             val count = qty.normalized().toIntOrNull() ?: 0
-            OutlinedButton({
-                save(Line(name, amount!!, count, current?.owners.orEmpty(), false, current?.id ?: id()))
+            Action(
+                if (current == null) t("Add line", "إضافة بند") else t("Update line", "حفظ البند"),
+                enabled = name.isNotBlank() && count > 0 && amount != null &&
+                    runCatching { Math.multiplyExact(amount, count.toLong()) }.isSuccess
+            ) {
+                save(Line(name, requireNotNull(amount), count, current?.owners.orEmpty(), false, current?.id ?: id()))
                 name = ""; price = ""; qty = "1"; adding = false
-            }, enabled = name.isNotBlank() && count > 0 && amount != null &&
-                runCatching { Math.multiplyExact(amount!!, count.toLong()) }.isSuccess) {
-                Text(if (current == null) t("Add line", "إضافة بند") else t("Update line", "حفظ البند"))
             }
         }
     }
@@ -198,10 +199,15 @@ internal fun Panel.BillScreen(key: String) {
         Text(line.title + " × " + line.quantity + " · " + line.amount.show(currency))
         Row(Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState())) {
             b.people.forEach { who ->
-                FilterChip(who in line.owners, {
+                ListItem(
+                    icon = null,
+                    defaultIcon = R.drawable.ic_vue_people_person,
+                    text = person(who),
+                    selectedColor = if (who in line.owners) UI.colors.primary else null
+                ) {
                     val owners = if (who in line.owners) line.owners - who else line.owners + who
                     update(b.copy(items = b.items.map { if (it == line) line.copy(owners = owners) else it }))
-                }, { Text(person(who)) })
+                }
             }
             TextButton({ edit = line.id }) { Text(t("Edit", "تعديل")) }
             TextButton({ update(b.copy(items = b.items - line)) }) { Text("×") }

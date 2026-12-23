@@ -186,6 +186,24 @@ class LedgerTest {
         assertEquals("ignored", ledger.load<Notice>("sms", third.key)?.status)
     }
 
+    @Test fun movingSenderKeepsPendingApprovalWithOriginalWallet() = runBlocking {
+        ledger.connect("Bank", wallet, true, now)
+        val expense = Rule("Bank", "Paid {amount} EGP", Kind.EXPENSE, wallet)
+        ledger.save("rule", expense.id, expense)
+        val message = Notice("Bank", "Paid 60 EGP", now + 1)
+        ledger.receive(message)
+        val pending = requireNotNull(ledger.load<Notice>("sms", message.key))
+        ledger.connect("Bank", other, true, now + 2)
+        assertEquals(1, smsStatus(ledger.rows.all())[wallet]?.pending)
+        assertEquals(0, smsStatus(ledger.rows.all())[other]?.pending)
+        ledger.receive(pending, retry = true)
+        assertTrue(runCatching { ledger.receive(pending, expense.copy(wallet = other)) }.isFailure)
+        assertEquals(0L, ledger.balance(wallet, Long.MAX_VALUE))
+        ledger.receive(pending, expense)
+        assertEquals(-6000L, ledger.balance(wallet, Long.MAX_VALUE))
+        assertEquals(0L, ledger.balance(other, Long.MAX_VALUE))
+    }
+
     @Test fun pauseResumeHistoryAndUnlinkLeaveBalancesAlone() = runBlocking {
         ledger.connect("Bank-A", wallet, true, now)
         ledger.connect("Bank-B", wallet, true, now)

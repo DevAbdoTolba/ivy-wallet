@@ -43,6 +43,7 @@ fun IvyBasicTextField(
         capitalization = KeyboardCapitalization.Sentences
     ),
     keyboardActions: KeyboardActions? = null,
+    inputModifier: Modifier = Modifier,
     onValueChanged: (TextFieldValue) -> Unit
 ) {
     val isEmpty = value.text.isBlank()
@@ -65,7 +66,7 @@ fun IvyBasicTextField(
 
         val view = LocalView.current
         BasicTextField(
-            modifier = Modifier
+            modifier = inputModifier
                 .testTag("base_input"),
             value = value,
             onValueChange = onValueChanged,

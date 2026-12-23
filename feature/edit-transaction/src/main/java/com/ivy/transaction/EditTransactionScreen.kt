@@ -299,7 +299,6 @@ private fun BoxWithConstraintsScope.UI(
             showDuplicateButton = true,
             onDuplicate = onDuplicate
         )
-        com.ivy.ui.FinanceLink("receipt", (screen.initialTransactionId ?: screen.draftId).toString())
 
         Spacer(Modifier.height(32.dp))
 
@@ -370,6 +369,15 @@ private fun BoxWithConstraintsScope.UI(
                 }
             }
 
+            Spacer(Modifier.height(12.dp))
+        }
+
+        com.ivy.ui.LocalOpenFinance.current?.let { open ->
+            AddPrimaryAttributeButton(
+                icon = R.drawable.ic_add_attachment,
+                text = stringResource(R.string.wallet_photo),
+                onClick = { open("receipt/" + (screen.initialTransactionId ?: screen.draftId)) }
+            )
             Spacer(Modifier.height(12.dp))
         }
 

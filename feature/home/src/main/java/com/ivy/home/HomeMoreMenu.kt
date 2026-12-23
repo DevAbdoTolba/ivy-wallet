@@ -414,7 +414,7 @@ private fun QuickAccess(
             text = stringResource(R.string.quick_access),
             style = UI.typo.b2.style()
         )
-        com.ivy.ui.FinanceLink("hub")
+
 
         Spacer(Modifier.height(16.dp))
 
@@ -485,6 +485,21 @@ private fun QuickAccess(
         }
 
         Spacer(Modifier.height(16.dp))
+
+        com.ivy.ui.LocalOpenFinance.current?.let { open ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                MoreMenuButton(R.drawable.ic_vue_messages_msg_text, stringResource(R.string.wallet_sms)) {
+                    open("sms")
+                }
+                MoreMenuButton(R.drawable.ic_vue_people_2persons, stringResource(R.string.wallet_split)) {
+                    open("groups")
+                }
+                MoreMenuButton(R.drawable.ic_vue_security_shield, stringResource(R.string.wallet_backup)) {
+                    open("backup")
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+        }
 
         // Second Row
         Row(

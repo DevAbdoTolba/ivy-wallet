@@ -496,4 +496,8 @@
     <string name="import_a_csv_file_to_continue">استورد ملف CSV للمتابعة.</string>
     <string name="do_not_use_for_backup_purposes">غير مخصص للنسخ الاحتياطي</string>
     <string name="join_now">انضم الآن</string>
+    <string name="wallet_sms">الرسائل</string>
+    <string name="wallet_split">تقسيم فاتورة</string>
+    <string name="wallet_backup">النسخ الاحتياطي</string>
+    <string name="wallet_photo">الصور والفاتورة</string>
 </resources>

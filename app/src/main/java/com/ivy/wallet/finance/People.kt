@@ -14,35 +14,49 @@ import com.ivy.data.model.LoanType
 import com.ivy.data.db.entity.TransactionEntity
 import com.ivy.base.model.TransactionType
 import kotlinx.serialization.encodeToString
+import com.ivy.ui.R
+import androidx.compose.animation.AnimatedVisibility
 
 @Composable
 internal fun Panel.AddPerson(onAdd: (String) -> Unit = {}) {
     var name by rememberSaveable { mutableStateOf("") }
-    Field(t("Person’s name", "اسم الشخص"), name) { name = it }
-    Action(t("Add person", "إضافة شخص"), name.isNotBlank()) {
-        val person = Person(name.trim())
-        runTask(done = { name = ""; onAdd(person.id) }) { ledger.save("person", person.id, person) }
+    var adding by rememberSaveable { mutableStateOf(people.isEmpty()) }
+    if (!adding) {
+        TextButton({ adding = true }) { Text(t("+ Add person", "+ إضافة شخص")) }
+    }
+    AnimatedVisibility(adding) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Field(t("Person’s name", "اسم الشخص"), name) { name = it }
+            Action(t("Add person", "إضافة شخص"), name.isNotBlank()) {
+                val person = Person(name.trim())
+                runTask(done = { name = ""; adding = false; onAdd(person.id) }) {
+                    ledger.save("person", person.id, person)
+                }
+            }
+        }
     }
 }
 
 @Composable
 internal fun Panel.PeopleScreen() {
-    TextButton({ back(); app.nav.navigateTo(com.ivy.navigation.LoansScreen) }) {
-        Text(t("Original loan list", "قائمة الديون الأصلية"))
-    }
-    AddPerson()
+    AddPerson { go("person/$it") }
     val linked = debts
     val persons = people
     persons.values.sortedBy { it.name }.forEach { who ->
         val list = loans.filter { linked[it.id.toString()]?.person == who.id }
-        Section(who.name + " · " + who.id.take(6))
-        list.groupBy { linked.getValue(it.id.toString()).currency }.forEach { (code, entries) ->
+        val balances = list.groupBy { linked.getValue(it.id.toString()).currency }.map { (code, entries) ->
             fun sum(type: LoanType) = entries.filter { it.type == type }
                 .map { remaining(it, records, code) }.total().show(code)
-            Text(code + "   " + t("Owed to me ", "لي ") + sum(LoanType.LEND) +
-                "   " + t("I owe ", "عليّ ") + sum(LoanType.BORROW))
+            t("Owed to me ", "لي ") + sum(LoanType.LEND) + " · " + t("I owe ", "عليّ ") +
+                sum(LoanType.BORROW) + " " + code
         }
-        OutlinedButton({ go("person/" + who.id) }) { Text(title("person")) }
+        OptionRow(R.drawable.ic_vue_people_person, who.name,
+            balances.joinToString("\n").ifBlank { t("No loans", "لا توجد ديون") }) {
+            go("person/" + who.id)
+        }
+    }
+    TextButton({ back(); app.nav.navigateTo(com.ivy.navigation.LoansScreen) }) {
+        Text(t("All loans", "كل الديون"))
     }
     loans.filter { it.id.toString() !in linked }.forEach { loan ->
         Section(t("Assign existing loan", "ربط دين سابق") + " · " + loan.name)
@@ -54,10 +68,16 @@ internal fun Panel.PeopleScreen() {
 
 @Composable
 internal fun Panel.PersonScreen(who: String) {
-    Section(person(who) + " · " + who.take(6))
-    Action(title("loan")) { go("loan/" + who) }
-    Action(title("pay")) { go("pay/" + who) }
+    Section(person(who))
     val linked = debts
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box(Modifier.weight(1f)) { Action(title("loan")) { go("loan/" + who) } }
+        if (linked.values.any { it.person == who }) {
+            Box(Modifier.weight(1f)) {
+                Action(t("Payment", "دفعة")) { go("pay/" + who) }
+            }
+        }
+    }
     val history = payments.values
     loans.filter { linked[it.id.toString()]?.person == who }.forEach { loan ->
         val key = loan.id.toString()
@@ -116,21 +136,21 @@ internal fun Panel.LoanScreen(who: String) {
     Wallet(wallet) { if (parts.isEmpty()) wallet = it }
     Field(t("Purpose", "الغرض"), name) { name = it }
     Field(t("Total", "الإجمالي") + " · " + currency, total) { total = it }
-    Section(t("What is the money for?", "فيم استُخدم المبلغ؟"))
-    Text(t("Leave the checklist empty for one item.", "اترك القائمة فارغة لدين من بند واحد."))
-    parts.forEach { p ->
-        TextButton({ partsText = codec.encodeToString(parts - p) }) { Text("× " + p.title + " · " + p.amount.show(currency)) }
-    }
-    Field(t("Item", "البند"), label) { label = it }
-    Field(t("Item price", "قيمة البند"), amount) { amount = it }
-    val value = runCatching { amount.minor(currency) }.getOrNull() ?: 0L
-    OutlinedButton({
-        partsText = codec.encodeToString(parts + Part(label, value))
-        label = ""; amount = ""
-    }, enabled = value > 0 && label.isNotBlank()) { Text(t("Add item", "إضافة بند")) }
     val sum = runCatching { total.minor(currency) }.getOrNull() ?: 0L
+    Expand(t("Itemize loan", "تقسيم المبلغ إلى بنود"), R.drawable.ic_checklist) {
+        parts.forEach { p ->
+            TextButton({ partsText = codec.encodeToString(parts - p) }) { Text("× " + p.title + " · " + p.amount.show(currency)) }
+        }
+        Field(t("Item", "البند"), label) { label = it }
+        Field(t("Item price", "قيمة البند"), amount) { amount = it }
+        val value = runCatching { amount.minor(currency) }.getOrNull() ?: 0L
+        OutlinedButton({
+            partsText = codec.encodeToString(parts + Part(label, value))
+            label = ""; amount = ""
+        }, enabled = value > 0 && label.isNotBlank()) { Text(t("Add item", "إضافة بند")) }
+    }
     if (parts.isNotEmpty()) Text(t("Allocated ", "الموزع ") + parts.sumOf { it.amount }.show(currency))
-    Row { Checkbox(advance, { advance = it }); Text(t("Also record the initial wallet movement", "تسجيل حركة المحفظة الأولى أيضاً")) }
+    Toggle(t("Record in wallet", "تسجيل في المحفظة"), advance) { advance = it }
     Action(t("Save loan", "حفظ الدين"), sum > 0 && name.isNotBlank() &&
         (parts.isEmpty() || parts.sumOf { it.amount } == sum) && label.isBlank() && amount.isBlank()) {
         runTask(done = back) {

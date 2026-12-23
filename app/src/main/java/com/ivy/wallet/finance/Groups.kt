@@ -22,6 +22,8 @@ import androidx.core.content.FileProvider
 import com.ivy.base.model.TransactionType
 import com.ivy.data.db.entity.TransactionEntity
 import java.io.File
+import com.ivy.ui.R
+import androidx.compose.animation.AnimatedVisibility
 
 @Composable
 internal fun Panel.GroupsScreen(tx: String) {
@@ -29,28 +31,34 @@ internal fun Panel.GroupsScreen(tx: String) {
     val source = txs.find { it.id.toString() == tx }
     var wallet by rememberSaveable { mutableStateOf((source?.accountId ?: accounts.firstOrNull()?.id)?.toString().orEmpty()) }
     var label by rememberSaveable { mutableStateOf(receipt?.merchant?.ifBlank { null } ?: source?.title.orEmpty()) }
-    Field(t("Bill name", "اسم الفاتورة"), label) { label = it }
-    Wallet(wallet) { wallet = it }
-    Action(t("Start group", "بدء مجموعة"), label.isNotBlank() && wallet.isNotEmpty()) {
-        val currency = code(wallet)
-        val initial = Bill(label, wallet, currency, receipt = tx.ifEmpty { null },
-            items = receipt?.lines.orEmpty().ifEmpty {
-                if (source != null) listOf(Line(label, source.amount.units(currency))) else emptyList()
-            },
-            paid = if (source != null && source.type == TransactionType.EXPENSE)
-                listOf(Movement(ME, SHOP, source.amount.units(currency), tx, wallet = source.accountId.toString()))
-            else emptyList())
-        runTask(done = { go("bill/" + initial.id) }) {
-            require(receipt == null || receipt.currency == currency)
-            require(source == null || code(source.accountId.toString()) == currency)
-            ledger.update(initial)
+    var creating by rememberSaveable { mutableStateOf(bills.isEmpty() || tx.isNotEmpty()) }
+    if (!creating) Action(t("New bill", "فاتورة جديدة")) { creating = true }
+    AnimatedVisibility(creating) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Field(t("Bill name", "اسم الفاتورة"), label) { label = it }
+            Wallet(wallet) { wallet = it }
+            Action(t("Start group", "بدء مجموعة"), label.isNotBlank() && wallet.isNotEmpty()) {
+                val currency = code(wallet)
+                val initial = Bill(label, wallet, currency, receipt = tx.ifEmpty { null },
+                    items = receipt?.lines.orEmpty().ifEmpty {
+                        if (source != null) listOf(Line(label, source.amount.units(currency))) else emptyList()
+                    },
+                    paid = if (source != null && source.type == TransactionType.EXPENSE)
+                        listOf(Movement(ME, SHOP, source.amount.units(currency), tx, wallet = source.accountId.toString()))
+                    else emptyList())
+                runTask(done = { creating = false; label = ""; go("bill/" + initial.id) }) {
+                    require(receipt == null || receipt.currency == currency)
+                    require(source == null || code(source.accountId.toString()) == currency)
+                    ledger.update(initial)
+                }
+            }
         }
     }
-    Section(t("Recent groups", "المجموعات الأخيرة"))
+    if (bills.isNotEmpty()) Section(t("Recent bills", "الفواتير الأخيرة"))
     bills.values.sortedByDescending { it.updated }.forEach { b ->
-        OutlinedButton({ go("bill/" + b.id) }) {
-            Text((if (b.closed) "✓ " else "○ ") + b.title + " · " + b.total.show(b.currency) + " " + b.currency)
-        }
+        OptionRow(R.drawable.ic_vue_money_receipt_items, b.title,
+            (if (b.closed) t("Closed", "مغلقة") else t("Open", "مفتوحة")) + " · " + walletName(b.wallet),
+            b.total.show(b.currency) + " " + b.currency) { go("bill/" + b.id) }
     }
 }
 
@@ -104,17 +112,23 @@ internal fun Panel.ItemEditor(currency: String, current: Line?, save: (Line) -> 
     var name by rememberSaveable(current?.id) { mutableStateOf(current?.title.orEmpty()) }
     var price by rememberSaveable(current?.id) { mutableStateOf(current?.price?.show(currency).orEmpty()) }
     var qty by rememberSaveable(current?.id) { mutableStateOf(current?.quantity?.toString() ?: "1") }
-    Field(t("Item, tax, service or discount", "بند أو ضريبة أو خدمة أو خصم"), name) { name = it }
-    Field(t("Unit price · negative for discount", "سعر الوحدة · سالب للخصم"), price) { price = it }
-    Field(t("Quantity", "الكمية"), qty) { qty = it }
-    val amount = runCatching { price.minor(currency) }.getOrNull()
-    val count = qty.normalized().toIntOrNull() ?: 0
-    OutlinedButton({
-        save(Line(name, amount!!, count, current?.owners.orEmpty(), false, current?.id ?: id()))
-        name = ""; price = ""; qty = "1"
-    }, enabled = name.isNotBlank() && count > 0 && amount != null &&
-        runCatching { Math.multiplyExact(amount!!, count.toLong()) }.isSuccess) {
-        Text(if (current == null) t("Add line", "إضافة بند") else t("Update line", "حفظ البند"))
+    var adding by rememberSaveable(current?.id) { mutableStateOf(current != null) }
+    if (!adding) TextButton({ adding = true }) { Text(t("+ Add item", "+ إضافة بند")) }
+    AnimatedVisibility(adding) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Field(t("Item, tax, service or discount", "بند أو ضريبة أو خدمة أو خصم"), name) { name = it }
+            Field(t("Unit price · negative for discount", "سعر الوحدة · سالب للخصم"), price) { price = it }
+            Field(t("Quantity", "الكمية"), qty) { qty = it }
+            val amount = runCatching { price.minor(currency) }.getOrNull()
+            val count = qty.normalized().toIntOrNull() ?: 0
+            OutlinedButton({
+                save(Line(name, amount!!, count, current?.owners.orEmpty(), false, current?.id ?: id()))
+                name = ""; price = ""; qty = "1"; adding = false
+            }, enabled = name.isNotBlank() && count > 0 && amount != null &&
+                runCatching { Math.multiplyExact(amount!!, count.toLong()) }.isSuccess) {
+                Text(if (current == null) t("Add line", "إضافة بند") else t("Update line", "حفظ البند"))
+            }
+        }
     }
 }
 
@@ -179,7 +193,7 @@ internal fun Panel.BillScreen(key: String) {
     }
     AddPerson { update(b.copy(people = b.people + it)) }
     Section(t("Choose who shares each item", "حدد المشاركين في كل بند"))
-    Text(t("No selection splits a line equally among everyone.", "بدون تحديد يتم تقسيم البند بالتساوي على الجميع."))
+    Caption(t("No selection splits a line equally among everyone.", "بدون تحديد يتم تقسيم البند بالتساوي على الجميع."))
     b.items.forEach { line ->
         Text(line.title + " × " + line.quantity + " · " + line.amount.show(currency))
         Row(Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState())) {
@@ -203,31 +217,37 @@ internal fun Panel.BillScreen(key: String) {
             Text("× " + person(p.from) + " → " + person(p.to) + " · " + p.amount.show(currency))
         }
     }
-    Text(t("From", "من"))
-    Choices(peopleOptions, from) { from = it }
-    Text(t("To", "إلى"))
-    Choices(peopleOptions + (SHOP to person(SHOP)), to) { to = it }
-    if (from == ME || to == ME) Wallet(wallet) { wallet = it; linked = null }
-    Field(t("Amount", "المبلغ"), amount) { amount = it }
-    TextButton({ manual = !manual }) { Text(t("Link an existing transaction", "ربط معاملة موجودة")) }
-    if (manual) SelectTransaction(txs.filter { tx -> code(tx.accountId.toString()) == currency &&
-        tx.type != TransactionType.TRANSFER && b.paid.none { it.tx == tx.id.toString() } }, linked) { tx ->
-        if (tx != null) attach(txs.first { it.id.toString() == tx }) else linked = null
-    }
-    if (linked != null) TextButton({ linked = null }) { Text(t("Unlink · ", "إلغاء الربط · ") + linked?.take(6)) }
-    val value = runCatching { amount.minor(currency) }.getOrNull() ?: 0L
-    Action(t("Record payment", "تسجيل الدفعة"), value > 0 && from != to && from in b.people &&
-        (to == SHOP || to in b.people) && code(wallet) == currency) {
-        val tx = linked
-        val movement = Movement(from, to, value, tx, wallet = wallet)
-        runTask(done = { linked = null; manual = false; amount = "" }) {
-            db.withTransaction {
-                if (tx != null) {
-                    require(from == ME || to == ME)
-                    ledger.match(tx, wallet, if (from == ME) -value else value)
-                    ledger.rows.remove("prompt", tx)
+    var paying by rememberSaveable { mutableStateOf(false) }
+    if (linked == null && !paying) TextButton({ paying = true }) { Text(t("+ Add payment", "+ إضافة دفعة")) }
+    AnimatedVisibility(paying || linked != null) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Caption(t("From", "من"))
+            Choices(peopleOptions, from) { from = it }
+            Caption(t("To", "إلى"))
+            Choices(peopleOptions + (SHOP to person(SHOP)), to) { to = it }
+            if (from == ME || to == ME) Wallet(wallet) { wallet = it; linked = null }
+            Field(t("Amount", "المبلغ"), amount) { amount = it }
+            TextButton({ manual = !manual }) { Text(t("Link an existing transaction", "ربط معاملة موجودة")) }
+            if (manual) SelectTransaction(txs.filter { tx -> code(tx.accountId.toString()) == currency &&
+                tx.type != TransactionType.TRANSFER && b.paid.none { it.tx == tx.id.toString() } }, linked) { tx ->
+                if (tx != null) attach(txs.first { it.id.toString() == tx }) else linked = null
+            }
+            if (linked != null) TextButton({ linked = null }) { Text(t("Unlink payment", "إلغاء ربط الدفعة")) }
+            val value = runCatching { amount.minor(currency) }.getOrNull() ?: 0L
+            Action(t("Record payment", "تسجيل الدفعة"), value > 0 && from != to && from in b.people &&
+                (to == SHOP || to in b.people) && code(wallet) == currency) {
+                val tx = linked
+                val movement = Movement(from, to, value, tx, wallet = wallet)
+                runTask(done = { linked = null; manual = false; amount = ""; paying = false }) {
+                    db.withTransaction {
+                        if (tx != null) {
+                            require(from == ME || to == ME)
+                            ledger.match(tx, wallet, if (from == ME) -value else value)
+                            ledger.rows.remove("prompt", tx)
+                        }
+                        ledger.update(b.copy(paid = b.paid + movement))
+                    }
                 }
-                ledger.update(b.copy(paid = b.paid + movement))
             }
         }
     }

@@ -106,4 +106,20 @@ class FinanceTest {
         first[first.lastIndex] = (first.last() + 1).toByte()
         assertThrows(AEADBadTagException::class.java) { VaultCrypto.open(key, first) }
     }
+
+    @Test fun suggestedFieldsKeepAccountSuffixesAndRecognizeArabicDigits() {
+        listOf(
+            "Card 4781 paid 120.00 EGP. Fee 2.00 EGP. Balance 878.00 EGP.",
+            "بطاقة ٤٧٨١ تم خصم ١٢٠٫٠٠ جنيه. رسوم ٢٫٠٠ جنيه. الرصيد ٨٧٨٫٠٠ جنيه."
+        ).forEach { body ->
+            val pattern = suggestedPattern(body)
+            assertTrue(pattern.contains("4781"))
+            val parsed = requireNotNull(Rule("Bank", pattern, suggestedKind(body), "w").parse(body, "EGP"))
+            assertEquals(12000L, parsed.amount)
+            assertEquals(200L, parsed.fee)
+            assertEquals(87800L, parsed.balance)
+        }
+        assertEquals(Kind.INCOME, suggestedKind("تم إيداع ١٠٠ جنيه"))
+        assertFalse(suggestedPattern("Card 1234, last login 10:15").contains("{amount}"))
+    }
 }

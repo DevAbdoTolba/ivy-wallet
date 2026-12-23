@@ -8,18 +8,22 @@ Find preview APKs under **Artifacts** in [APK builds](https://github.com/DevAbdo
 
 ## English
 
-- Open **More → Wallet tools** for SMS, people, group bills and backups. Android 13 and later support per-app language selection in system settings.
-- **SMS** is opt-in. Grant access, enter an exact sender, and enable monitoring. Preview messages from a chosen start date or paste a financial message. Select the changing text, then choose its role. Keep the account suffix and direction words fixed. Assign a wallet and review the preview before saving. Retry unresolved messages after teaching a new rule. If Android restricts SMS access, use paste. A sender name alone cannot prove a message is genuine.
+- Go to **Accounts → Link SMS** on a wallet. Grant SMS access and tap a sender from the phone’s inbox. You can also type the exact sender name or number. Linking starts monitoring that sender for this wallet. A wallet can have multiple senders. Moving a sender leaves past transactions in their original wallets.
+- Tap the wallet’s **SMS** badge to see pending messages, processed messages and balance checks. Tap a sender for its last scan, **Watch new messages**, **Scan now**, **Older SMS** or **Unlink sender**. If Android restricts access, use **Paste**.
+- Review the suggested amount, direction and fees before choosing **Confirm & remember**. To correct the suggestion, open **Edit amounts and fields**, select a value and choose its role. Keep account digits fixed. New links require approval by default. Turn on **Auto-post learned messages** in sender settings only for trusted patterns. Unknown and conflicting patterns stay in review. A sender name alone cannot prove authenticity.
+- **More** has direct shortcuts for **SMS**, **Split bill**, **Backups** and **Loans**. Android 13 and later support per-app language selection in system settings.
 - Select **final balance** only for templates that include the actual closing balance. Each wallet requests approval of its first discrepancy each Monday-based local week. Later automatic corrections can be reversed in balance history. Review historical imports against the opening balance. Keep unknown messages for review.
 - Open a transaction’s **Photos & receipt** to attach camera or gallery images. Check OCR, especially handwriting, quantities, discounts, totals and any uncertain lines. Scanning runs locally. Each photo is stored as a resized JPEG. Save the receipt details before splitting.
-- **Groups** runs on one phone. Select the participants for each line, record merchant payments and repayments, and confirm incoming SMS links. At closing, review every movement. Only your outstanding debts become loans. Tap a linked transaction to see the original split. Share the settlement as an image.
-- **People** supports multiple loans per person. Enter a total and optional item checklist, then allocate a payment across open items in the same direction and currency. Use an existing SMS movement only once. Reverse a payment from the person’s statement.
+- **Split bill** runs on one phone. Select the participants for each line, record merchant payments and repayments, and confirm incoming SMS links. At closing, review every movement. Only your outstanding debts become loans. Tap a linked transaction to see the original split. Share the settlement as an image.
+- **Loans** supports multiple loans per person. Enter a total and optional item checklist, then allocate a payment across open items in the same direction and currency. Use an existing SMS movement only once. Reverse a payment from the person’s statement.
 - **Local backups** uses a fixed folder selected with Android's folder picker. Create a dedicated folder such as Documents/Ivy Wallet. Choose a passphrase of at least eight characters and keep it separately. Save the entire directory, including Pictures, when moving phones. Losing the passphrase prevents recovery. Android may delay background backups or require selecting the folder again. Check the verification timestamp before uninstalling. The original unencrypted Ivy export covers basic data only.
 
 ## العربية
 
-- افتح **المزيد ← أدوات المحفظة** للوصول إلى الرسائل والأشخاص والمجموعات والنسخ الاحتياطية.
-- أضف اسم المرسل كما يظهر على الهاتف ثم فعّل متابعة الرسائل. يمكنك معاينة الرسائل السابقة أو لصق رسالة يدوياً. حدّد المبلغ أو الرصيد أو الرسوم أو المرجع واختر نوع كل حقل. اترك رقم الحساب وكلمات الإيداع أو السحب ثابتة. لا تعتمد الرصيد إلا إذا كان رصيد المحفظة النهائي.
+- افتح **الحسابات** واضغط **ربط الرسائل** على المحفظة المطلوبة. اسمح بقراءة الرسائل واختر اسم البنك أو الشركة من القائمة، أو اكتب اسم المرسل كما يظهر على الهاتف. يمكن ربط أكثر من مرسل بمحفظة واحدة. نقل مرسل إلى محفظة أخرى لا يغيّر معاملاته السابقة.
+- اضغط على زر الرسائل في بطاقة المحفظة لعرض الرسائل المعلّقة والمسجّلة وتسويات الرصيد. اضغط على اسم المرسل لمعرفة وقت آخر فحص أو إيقاف المتابعة أو استيراد رسائل سابقة أو إلغاء الربط.
+- راجع المبلغ ونوع العملية والرسوم واضغط **تأكيد وحفظ القالب**. للتصحيح افتح **تعديل المبالغ والحقول** وحدّد القيمة ثم اختر نوعها. احتفظ بأرقام الحساب ثابتة. يمكنك تفعيل **تسجيل الرسائل المعروفة تلقائياً** من إعدادات المرسل. تبقى الرسائل غير المعروفة بانتظار المراجعة.
+- افتح **المزيد** للوصول مباشرة إلى الرسائل وتقسيم الفواتير والنسخ الاحتياطية والديون.
 - ستطلب المحفظة موافقتك على أول فرق في كل أسبوع يبدأ يوم الاثنين. يمكن مراجعة التسويات وعكسها. إذا منع أندرويد الوصول إلى الرسائل، استخدم اللصق اليدوي.
 - أضف صورة من شاشة المعاملة وراجع الأسعار والكميات المكتوبة بخط اليد قبل تقسيم الفاتورة. حدّد نصيب كل شخص وسجّل المدفوعات والباقي. عند إغلاق المجموعة تتحول المبالغ المتبقية الخاصة بك فقط إلى ديون.
 - افتح حساب الشخص لسداد دين على دفعات أو توزيع دفعة واحدة على عدة بنود. اربط المعاملة البنكية الموجودة لتجنب تسجيل المبلغ مرتين.
@@ -35,11 +39,11 @@ Use a separate test wallet starting at **EGP 1,000**. Keep SMS monitoring off an
 
 > تم خصم ١٢٠٫٠٠ جنيه. رسوم ٢٫٠٠ جنيه. الرصيد ٨٧٨٫٠٠ جنيه.
 
-1. Select **Review → Expense**, select the test wallet and mark the three numbers as **Amount**, **Fee** and **Balance**. Check the preview and choose **Apply once**. Two debits should leave EGP 878.
+1. Choose **Review**, check **Expense** and select the test wallet. Verify the suggested amount, fee and balance. Check the preview and choose **Apply once**. Two debits should leave EGP 878.
 2. Start a group with Ali. Split a single EGP 120 meal equally. Link the existing EGP 120 debit as your payment to the merchant. Leave the fee separate. Record an EGP 40 payment from Ali to you and close the group. The wallet should have EGP 918 and Ali should owe you EGP 20.
-3. Open Ali in **People**. Collect EGP 5 in cash into the same wallet. Check for a balance of EGP 923 and EGP 15 outstanding. Use **Back up now** after configuring a test folder and confirm the manual timestamp.
+3. Open Ali in **Loans**. Collect EGP 5 in cash into the same wallet. Check for a balance of EGP 923 and EGP 15 outstanding. Use **Back up now** after configuring a test folder and confirm the manual timestamp.
 
-اختر **مراجعة ← مصروف** وحدد محفظة التجربة. علّم الأرقام بالترتيب **المبلغ** ثم **رسوم** ثم **الرصيد**، وراجع الأرقام واختر **تطبيق مرة واحدة**. بعد الخصم والرسوم يتبقى ٨٧٨ جنيهاً.
+اختر **مراجعة** ثم **مصروف** وحدد محفظة التجربة. تأكد من المبلغ والرسوم والرصيد المقترح، وراجع الأرقام واختر **تطبيق مرة واحدة**. بعد الخصم والرسوم يتبقى ٨٧٨ جنيهاً.
 
 أنشئ مجموعة مع علي وقسّم وجبة بقيمة ١٢٠ جنيهاً بالتساوي. اربط عملية الخصم الموجودة بقيمة ١٢٠ جنيهاً بدفعتك للمطعم واترك الرسوم منفصلة. سجّل أن علي دفع لك ٤٠ جنيهاً، ثم أغلق المجموعة. يصبح الرصيد ٩١٨ جنيهاً ويتبقى لك عند علي ٢٠ جنيهاً.
 

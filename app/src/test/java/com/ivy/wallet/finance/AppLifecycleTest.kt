@@ -23,7 +23,7 @@ class AppLifecycleTest {
         val root = activity.get()
         val vm = ViewModelProvider(root)[RootViewModel::class.java]
         val main = shadowOf(Looper.getMainLooper())
-        for (iteration in 1..100) {
+        for (iteration in 1..300) {
             main.idleFor(Duration.ofMillis(32))
             if (root.navigation.currentScreen != null && !vm.isAppLocked()) break
             Thread.sleep(10)

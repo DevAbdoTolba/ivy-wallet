@@ -279,6 +279,9 @@ private fun AccountHeader(
             Spacer(Modifier.width(8.dp))
 
             Text(
+                modifier = Modifier.weight(1f),
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 text = account.name.value,
                 style = UI.typo.b1.style(
                     color = contrastColor,
@@ -296,6 +299,8 @@ private fun AccountHeader(
                     )
                 )
             }
+            com.ivy.ui.LocalWalletSms.current(account.id.value.toString(), contrastColor, true)
+            Spacer(Modifier.width(14.dp))
         }
 
         Spacer(Modifier.height(4.dp))

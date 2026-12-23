@@ -16,3 +16,9 @@ fun FinanceLink(section: String, transaction: String? = null) {
 val LocalLedgerRevision = staticCompositionLocalOf { 0L }
 
 val LocalOpenPeople = staticCompositionLocalOf<(() -> Unit)?> { null }
+
+val LocalOpenFinance = staticCompositionLocalOf<((String) -> Unit)?> { null }
+
+val LocalWalletSms = staticCompositionLocalOf<
+    @Composable (String, androidx.compose.ui.graphics.Color, Boolean) -> Unit
+> { { _, _, _ -> } }

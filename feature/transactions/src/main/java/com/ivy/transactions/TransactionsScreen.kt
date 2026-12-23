@@ -677,6 +677,11 @@ private fun Header(
             )
         }
 
+        if (account != null) {
+            Row(Modifier.padding(start = 24.dp, top = 8.dp, end = 24.dp)) {
+                com.ivy.ui.LocalWalletSms.current(account.id.toString(), contrastColor, false)
+            }
+        }
         Spacer(Modifier.height(20.dp))
 
         val nav = navigation()

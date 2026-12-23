@@ -55,13 +55,24 @@ class InboxWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
         return try {
             for (row in ledger.rows.list("sender")) {
                 val since = row.read<Long>()
+                val started = System.currentTimeMillis()
                 val messages = inbox(applicationContext, row.id, since, false, inputData.getString("group"))
                 for (message in messages) {
-                    if (ledger.rows.get("sender", row.id) == null) break
-                    ledger.receive(message)
+                    val stillWatching = ledger.db.withTransaction {
+                        if (ledger.rows.get("sender", row.id) != row) return@withTransaction false
+                        ledger.receive(message)
+                        true
+                    }
+                    if (!stillWatching) break
                 }
-                if (messages.isNotEmpty() && ledger.rows.get("sender", row.id) != null)
-                    ledger.save("sender", row.id, maxOf(since, messages.last().at - 60000L))
+                ledger.db.withTransaction {
+                    if (ledger.rows.get("sender", row.id) == row) {
+                        ledger.save("scan", row.id, started)
+                        messages.lastOrNull()?.let {
+                            ledger.save("sender", row.id, maxOf(since, it.at - 60000L))
+                        }
+                    }
+                }
             }
             Result.success()
         } catch (_: SecurityException) {
@@ -124,21 +135,25 @@ internal suspend fun Ledger.receive(sms: Notice, selected: Rule? = null, retry: 
     db.withTransaction {
         val old = load<Notice>("sms", sms.key)
         if (old != null && (!(retry || selected != null) || old.status != "review")) return@withTransaction
+        val link = load<SenderLink>("link", sms.sender)
+        val target = sms.wallet ?: link?.wallet
+        if (selected != null && link != null) require(selected.wallet == link.wallet)
         val session = if (sms.historical) null else sms.group ?: ActiveBill.id
         val rules = selected?.let { listOf(it) } ?: rows.list("rule").map { it.read<Rule>() }
-        val candidates = rules.filter { it.sender == sms.sender }.mapNotNull { rule ->
+        val candidates = rules.filter { it.sender == sms.sender &&
+            (selected != null || link == null || it.wallet == link.wallet && target == link.wallet) }.mapNotNull { rule ->
             val code = db.accountDao.findById(rule.wallet.uuid())?.takeUnless { it.isDeleted }
                 ?.let { it.currency ?: db.settingsDao.findFirst().currency } ?: return@mapNotNull null
             rule.parse(sms.body, code)?.let { rule to it }
         }
-        suspend fun review(reason: String) = save("sms", sms.key, sms.copy(reason = reason, group = session))
+        suspend fun review(reason: String) = save("sms", sms.key, sms.copy(reason = reason, group = session, wallet = target))
         if (candidates.size != 1) return@withTransaction review(if (candidates.isEmpty()) "unknown" else "ambiguous")
         val (rule, data) = candidates.single()
         val wallet = rule.wallet
         val currency = code(wallet)
         val time = Instant.ofEpochMilli(sms.at)
         if (rule.kind == Kind.IGNORE) {
-            save("sms", sms.key, sms.copy(status = "ignored"))
+            save("sms", sms.key, sms.copy(wallet = wallet, status = "ignored"))
             return@withTransaction
         }
         val destination = if (rule.kind == Kind.TRANSFER) rule.destination else null
@@ -161,7 +176,7 @@ internal suspend fun Ledger.receive(sms: Notice, selected: Rule? = null, retry: 
                 val mirror = transaction.any { it.type == TransactionType.TRANSFER &&
                     it.toAccountId == wallet.uuid() && it.amount.units(currency) == value }
                 if (!mirror && prior.body.normalized() != sms.body.normalized()) return@withTransaction review("reference")
-                save("sms", sms.key, sms.copy(status = "linked", transactions = prior.transactions,
+                save("sms", sms.key, sms.copy(wallet = wallet, status = "linked", transactions = prior.transactions,
                     reference = ref, rule = rule.id))
                 if (mirror) reconcile(sms, rule, data)
                 return@withTransaction
@@ -174,6 +189,10 @@ internal suspend fun Ledger.receive(sms: Notice, selected: Rule? = null, retry: 
                     destination != null && t.accountId == destination.uuid()) &&
                     t.amount.units(currency) == (if (value == 0L) fee else kotlin.math.abs(value))
             }) return@withTransaction review("duplicate")
+        if (selected == null && link?.automatic == false) {
+            save("sms", sms.key, sms.copy(reason = "confirm", wallet = wallet, rule = rule.id, group = session))
+            return@withTransaction
+        }
         val txs = mutableListOf<String>()
         val label = listOf(data.merchant, data.date, ref).filter { it.isNotBlank() }.joinToString(" · ")
         if (value != 0L) txs += post(wallet, value, label, time, destination)
@@ -203,7 +222,7 @@ internal suspend fun Ledger.receive(sms: Notice, selected: Rule? = null, retry: 
             if (destination != null) save("ref", (destination + "|" + ref).toByteArray().digest(), sms.key)
         }
         val group = session?.takeIf { load<Bill>("bill", it)?.closed == false }
-        save("sms", sms.key, sms.copy(status = "posted", transactions = txs,
+        save("sms", sms.key, sms.copy(wallet = wallet, status = "posted", transactions = txs,
             reference = ref, rule = rule.id, reason = "", group = group))
         if (group != null) for (tx in txs) save("prompt", tx, group)
         reconcile(sms, rule, data)
@@ -236,7 +255,7 @@ internal suspend fun Ledger.linkExisting(sms: Notice, tx: String) = db.withTrans
     require(load<Notice>("sms", sms.key)?.status == "review")
     val transaction = requireNotNull(db.transactionDao.findById(tx.uuid()))
     require(!transaction.isDeleted && transaction.dateTime != null)
-    save("sms", sms.key, sms.copy(status = "linked", transactions = listOf(tx)))
+    save("sms", sms.key, sms.copy(wallet = transaction.accountId.toString(), status = "linked", transactions = listOf(tx)))
     val group = sms.group ?: ActiveBill.id
     if (group != null && load<Bill>("bill", group)?.closed == false) {
         save("prompt", tx, group)

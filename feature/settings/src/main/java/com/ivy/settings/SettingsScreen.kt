@@ -239,8 +239,19 @@ private fun BoxWithConstraintsScope.UI(
 
         item {
             SettingsSectionDivider(text = stringResource(R.string.import_export))
-            com.ivy.ui.FinanceLink("backup")
-            com.ivy.ui.FinanceLink("hub")
+            com.ivy.ui.LocalOpenFinance.current?.let { open ->
+                SettingsDefaultButton(
+                    icon = R.drawable.ic_vue_messages_msg_text,
+                    text = stringResource(R.string.wallet_sms),
+                    iconPadding = 8.dp
+                ) { open("sms") }
+                Spacer(Modifier.height(12.dp))
+                SettingsDefaultButton(
+                    icon = R.drawable.ic_vue_security_shield,
+                    text = stringResource(R.string.wallet_backup),
+                    iconPadding = 8.dp
+                ) { open("backup") }
+            }
 
             Spacer(Modifier.height(16.dp))
 

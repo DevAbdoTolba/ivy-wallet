@@ -496,4 +496,8 @@
     <string name="language">Language</string>
     <string name="advanced_features">Advanced features</string>
     <string name="legacy_export">Official Ivy export (unencrypted, basic data only)</string>
+    <string name="wallet_sms">SMS</string>
+    <string name="wallet_split">Split bill</string>
+    <string name="wallet_backup">Backups</string>
+    <string name="wallet_photo">Photos &amp; receipt</string>
 </resources>

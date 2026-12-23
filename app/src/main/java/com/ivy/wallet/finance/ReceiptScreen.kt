@@ -21,6 +21,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.content.FileProvider
 import java.io.ByteArrayOutputStream
+import com.ivy.ui.R
 import java.io.File
 
 @Composable
@@ -79,11 +80,20 @@ internal fun Panel.ReceiptScreen(tx: String) {
     rows.of<Notice>("sms").values.filter { tx in it.transactions }.forEach { n ->
         TextButton({ go("teach/" + n.key) }) { Text(n.sender + " · " + n.body) }
     }
-    Row { Checkbox(scan, { scan = it }); Text(t("Read receipts offline", "قراءة الفواتير دون إنترنت")) }
+    Toggle(t("Read receipts offline", "قراءة الفواتير دون إنترنت"), scan) { scan = it }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Button({ runCatching { camera.launch(cameraUri()) }.onFailure { notify(t("Camera unavailable", "الكاميرا غير متاحة")) } },
-            enabled = !busy) { Text(t("Camera", "الكاميرا")) }
-        Button({ gallery.launch("image/*") }, enabled = !busy) { Text(t("Gallery", "الصور")) }
+        Box(Modifier.weight(1f)) {
+            OptionRow(R.drawable.ic_vue_media_camera, t("Camera", "الكاميرا")) {
+                if (!busy) runCatching { camera.launch(cameraUri()) }.onFailure {
+                    notify(t("Camera unavailable", "الكاميرا غير متاحة"))
+                }
+            }
+        }
+        Box(Modifier.weight(1f)) {
+            OptionRow(R.drawable.ic_add_attachment, t("Gallery", "الصور")) {
+                if (!busy) gallery.launch("image/*")
+            }
+        }
     }
     receipt.photos.forEach { hash ->
         var large by rememberSaveable(hash) { mutableStateOf(false) }
@@ -104,13 +114,15 @@ internal fun Panel.ReceiptScreen(tx: String) {
         TextButton({ show = !show }) { Text(t("Recognized text", "النص المستخرج")) }
         if (show) Text(receipt.text)
     }
-    Field(t("Merchant", "التاجر"), merchant) { merchant = it }
-    Field(t("Receipt date", "تاريخ الفاتورة"), day) { day = it }
-    Field(t("Printed total", "الإجمالي المكتوب"), printed) { printed = it }
-    OutlinedButton({
-        runTask { ledger.save("receipt", tx, receipt.copy(merchant = merchant, date = day,
-            printedTotal = printed.takeIf { it.isNotBlank() }?.minor(currency))) }
-    }) { Text(t("Save receipt details", "حفظ تفاصيل الفاتورة")) }
+    Expand(t("Receipt details", "تفاصيل الفاتورة"), R.drawable.ic_vue_money_receipt_items) {
+        Field(t("Merchant", "التاجر"), merchant) { merchant = it }
+        Field(t("Receipt date", "تاريخ الفاتورة"), day) { day = it }
+        Field(t("Printed total", "الإجمالي المكتوب"), printed) { printed = it }
+        OutlinedButton({
+            runTask { ledger.save("receipt", tx, receipt.copy(merchant = merchant, date = day,
+                printedTotal = printed.takeIf { it.isNotBlank() }?.minor(currency))) }
+        }) { Text(t("Save receipt details", "حفظ تفاصيل الفاتورة")) }
+    }
     receipt.lines.forEach { line ->
         Row {
             TextButton({ editing = line.id }, Modifier.weight(1f)) {

@@ -11,6 +11,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.font.FontWeight
 import kotlinx.coroutines.*
 import android.content.Intent
+import com.ivy.ui.R
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -54,17 +55,25 @@ internal fun Panel.BackupScreen() {
             .onSuccess { copies = it }.onFailure { notify(t("Select the folder again", "اختر المجلد مرة أخرى")) } }
     }
     BackupSummary()
-    Text(t("Choose Documents / Ivy Wallet on this phone. Keep the whole folder, including Pictures. After reinstall, select it again and enter your passphrase.",
-        "اختر مجلد Documents / Ivy Wallet على هاتفك. احتفظ بالمجلد كاملاً مع الصور. بعد إعادة التثبيت اختره وأدخل عبارة المرور."))
-    Action(t("Select backup folder", "اختيار مجلد النسخ")) {
-        picker.launch(folder ?: Uri.parse("content://com.android.externalstorage.documents/document/primary%3ADocuments"))
-    }
-    val uri = folder ?: return
-    Text(uri.lastPathSegment.orEmpty())
-    if (vault.enabled && uri.toString() == vault.prefs.getString("folder", "")) {
+    val configured = vault.enabled && folder?.toString() == vault.prefs.getString("folder", "")
+    if (configured) {
         Action(t("Back up now", "نسخ احتياطي الآن"), !busy) {
             runTask(t("Check folder access and free space", "تحقق من الإذن والمساحة")) { vault.backup(true) }
         }
+    }
+    if (!configured) Caption(t("Choose Documents / Ivy Wallet on this phone. Keep the whole folder, including Pictures. After reinstall, select it again and enter your passphrase.",
+        "اختر مجلد Documents / Ivy Wallet على هاتفك. احتفظ بالمجلد كاملاً مع الصور. بعد إعادة التثبيت اختره وأدخل عبارة المرور."))
+    OptionRow(R.drawable.ic_vue_files_folder_cloud, t("Backup folder", "مجلد النسخ"),
+        folder?.lastPathSegment ?: t("Choose folder", "اختيار مجلد")) {
+        picker.launch(folder ?: Uri.parse("content://com.android.externalstorage.documents/document/primary%3ADocuments"))
+    }
+    val uri = folder ?: return
+    var restoring by rememberSaveable { mutableStateOf(false) }
+    if (configured && !restoring) {
+        TextButton({ restoring = true }) {
+            Text(t("Restore a backup", "استعادة نسخة احتياطية") + " · " + copies.size)
+        }
+        return
     }
     Text(t("An unrecoverable passphrase means unrecoverable data. Save it outside this app.",
         "فقدان عبارة المرور يعني تعذر الاستعادة. احفظها خارج التطبيق."))

@@ -1,0 +1,166 @@
+package com.ivy.wallet.finance
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.ivy.design.l0_system.UI
+import com.ivy.design.l0_system.style
+import com.ivy.ui.R
+import com.ivy.wallet.ui.theme.components.IvyButton
+
+@Composable
+internal fun Field(label: String, value: String, secret: Boolean = false, change: (String) -> Unit) {
+    TextField(
+        value = value,
+        onValueChange = change,
+        modifier = Modifier.fillMaxWidth(),
+        label = { Text(label) },
+        shape = UI.shapes.r3,
+        textStyle = UI.typo.b2.style(fontWeight = FontWeight.SemiBold, color = UI.colors.pureInverse),
+        colors = TextFieldDefaults.colors(
+            focusedContainerColor = UI.colors.medium, unfocusedContainerColor = UI.colors.medium,
+            focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent
+        ),
+        keyboardOptions = KeyboardOptions(keyboardType = if (secret) KeyboardType.Password else KeyboardType.Text),
+        visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None
+    )
+}
+
+@Composable
+internal fun Action(label: String, enabled: Boolean = true, click: () -> Unit) {
+    IvyButton(text = label, modifier = Modifier.fillMaxWidth(), wrapContentMode = false,
+        enabled = enabled, hasGlow = false, padding = 15.dp, onClick = click)
+}
+
+@Composable
+internal fun Section(label: String) {
+    Text(label, style = UI.typo.b1.style(fontWeight = FontWeight.ExtraBold, color = UI.colors.pureInverse),
+        modifier = Modifier.padding(start = 6.dp, top = 12.dp, end = 6.dp))
+}
+
+@Composable
+internal fun Caption(label: String) {
+    Text(label, style = UI.typo.c.style(color = UI.colors.pureInverse.copy(alpha = .72f),
+        fontWeight = FontWeight.Medium), modifier = Modifier.padding(horizontal = 6.dp))
+}
+
+@Composable
+internal fun OptionRow(
+    icon: Int,
+    label: String,
+    detail: String = "",
+    badge: String = "",
+    click: () -> Unit
+) {
+    Row(
+        Modifier.fillMaxWidth().clip(UI.shapes.r4).background(UI.colors.medium)
+            .clickable(role = Role.Button, onClick = click).animateContentSize().padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(painterResource(icon), null, Modifier.size(24.dp), tint = UI.colors.pureInverse)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(label, style = UI.typo.b2.style(fontWeight = FontWeight.ExtraBold),
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (detail.isNotBlank()) Text(detail, maxLines = 3, overflow = TextOverflow.Ellipsis,
+                style = UI.typo.c.style(color = UI.colors.pureInverse.copy(alpha = .75f)))
+        }
+        if (badge.isNotBlank()) {
+            Spacer(Modifier.width(8.dp))
+            Text(badge, modifier = Modifier.background(UI.colors.pureInverse, UI.shapes.rFull)
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+                style = UI.typo.c.style(color = UI.colors.pure, fontWeight = FontWeight.Bold))
+        }
+    }
+}
+
+@Composable
+internal fun Choices(options: List<Pair<String, String>>, selected: String, change: (String) -> Unit) {
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        options.forEach { (key, label) ->
+            val active = key == selected
+            val fill by animateColorAsState(if (active) UI.colors.pureInverse else UI.colors.medium, label = "choice")
+            val ink by animateColorAsState(if (active) UI.colors.pure else UI.colors.pureInverse, label = "label")
+            Box(Modifier.clip(UI.shapes.rFull).background(fill)
+                .selectable(active, role = Role.RadioButton) { change(key) }
+                .heightIn(min = 44.dp).padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
+                Text(label, style = UI.typo.b2.style(color = ink, fontWeight = FontWeight.Bold))
+            }
+        }
+    }
+}
+
+@Composable
+internal fun Panel.Wallet(selected: String, change: (String) -> Unit) {
+    var show by rememberSaveable { mutableStateOf(false) }
+    val account = accounts.find { it.id.toString() == selected }
+    Row(Modifier.fillMaxWidth().clip(UI.shapes.r4).border(2.dp, UI.colors.medium, UI.shapes.r4)
+        .clickable { show = !show }.padding(horizontal = 18.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(14.dp).background(account?.let { Color(it.color) } ?: UI.colors.gray, UI.shapes.circle))
+        Spacer(Modifier.width(12.dp))
+        Text(account?.name ?: t("Choose wallet", "اختر المحفظة"), Modifier.weight(1f),
+            style = UI.typo.b1.style(fontWeight = FontWeight.ExtraBold))
+        if (account != null) Caption(code(selected))
+        Icon(painterResource(R.drawable.ic_expandarrow), null, Modifier.size(20.dp))
+    }
+    AnimatedVisibility(show) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            accounts.forEach { item ->
+                OptionRow(R.drawable.ic_custom_account_s, item.name, badge = item.currency ?: base) {
+                    change(item.id.toString())
+                    show = false
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun Expand(label: String, icon: Int, expanded: Boolean = false, content: @Composable () -> Unit) {
+    var open by rememberSaveable { mutableStateOf(expanded) }
+    OptionRow(icon, label, badge = if (open) "−" else "+") { open = !open }
+    AnimatedVisibility(open) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) { content() }
+    }
+}

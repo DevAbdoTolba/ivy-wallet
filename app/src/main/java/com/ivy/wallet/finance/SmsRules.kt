@@ -19,7 +19,7 @@ internal data class Notice(
     val sender: String, val body: String, val at: Long, val historical: Boolean = false,
     val status: String = "review", val transactions: List<String> = emptyList(),
     val reference: String = "", val rule: String? = null, val reason: String = "",
-    val group: String? = null
+    val group: String? = null, val wallet: String? = null
 ) {
     val key get() = "$sender|$at|$body".toByteArray().digest()
 }

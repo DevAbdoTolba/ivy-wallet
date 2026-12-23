@@ -10,10 +10,23 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.font.FontWeight
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.animation.*
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
+import com.ivy.design.l0_system.UI
+import com.ivy.design.l0_system.style
+import com.ivy.wallet.ui.theme.components.IvyToolbar
+import com.ivy.ui.R
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -34,6 +47,8 @@ internal class Panel(
 ) {
     val ledger = app.ledger
     val db = ledger.db
+    val walletStatus = db.finance.observe().map(::smsStatus).flowOn(Dispatchers.Default)
+        .stateIn(scope, SharingStarted.WhileSubscribed(5000), emptyMap())
     var busy by mutableStateOf(false)
     var rows by mutableStateOf<List<FinanceRow>>(emptyList())
     var accounts by mutableStateOf<List<AccountEntity>>(emptyList())
@@ -41,6 +56,7 @@ internal class Panel(
     var records by mutableStateOf<List<LoanRecordEntity>>(emptyList())
     var txs by mutableStateOf<List<TransactionEntity>>(emptyList())
     var base by mutableStateOf("")
+    var notices by mutableStateOf<List<Notice>>(emptyList())
     var ready by mutableStateOf(false)
     private var refreshJob: Job? = null
     fun requestRefresh() {
@@ -50,10 +66,11 @@ internal class Panel(
             refresh()
         }
     }
-    val people get() = rows.of<Person>("person")
-    val bills get() = rows.of<Bill>("bill")
-    val debts get() = rows.of<Debt>("debt")
-    val payments get() = rows.of<Payment>("payment")
+    val links by derivedStateOf { rows.of<SenderLink>("link") }
+    val people by derivedStateOf { rows.of<Person>("person") }
+    val bills by derivedStateOf { rows.of<Bill>("bill") }
+    val debts by derivedStateOf { rows.of<Debt>("debt") }
+    val payments by derivedStateOf { rows.of<Payment>("payment") }
     fun t(en: String, arabic: String) = if (ar) arabic else en
     fun person(id: String) = when (id) {
         ME -> t("Me", "أنا")
@@ -87,8 +104,12 @@ internal class Panel(
         accounts = db.accountDao.findAll()
         loans = db.loanDao.findAll()
         records = db.loanRecordDao.findAll()
-        txs = db.transactionDao.findAll().filter { it.dateTime != null }
-        rows = db.finance.all()
+        txs = withContext(Dispatchers.Default) { db.transactionDao.findAll().filter { it.dateTime != null } }
+        val next = db.finance.all()
+        if (rows != next) {
+            notices = withContext(Dispatchers.Default) { next.of<Notice>("sms").values.sortedByDescending { it.at } }
+            rows = next
+        }
         ready = true
     }
 
@@ -97,45 +118,17 @@ internal class Panel(
         "people" -> t("People & loans", "الأشخاص والديون")
         "person" -> t("Account statement", "كشف حساب الشخص")
         "bill", "groups" -> t("Group bills", "الفواتير الجماعية")
-        "sms" -> t("SMS inbox", "رسائل المعاملات")
+        "sms" -> t("SMS", "الرسائل")
+        "sender" -> t("Link a sender", "ربط مرسل")
+        "history" -> t("Older messages", "الرسائل السابقة")
+        "paste" -> t("Paste SMS", "لصق رسالة")
+        "vendor" -> t("Sender settings", "إعدادات المرسل")
         "teach" -> t("Review message", "مراجعة الرسالة")
         "backup" -> t("Local backups", "النسخ الاحتياطية المحلية")
-        "pay" -> t("Allocate payment", "توزيع الدفعة")
+        "pay" -> t("Payment", "دفعة")
         "loan" -> t("New loan", "دين جديد")
         else -> t("Wallet tools", "أدوات المحفظة")
     }
-}
-
-@Composable
-internal fun Field(label: String, value: String, secret: Boolean = false, change: (String) -> Unit) {
-    OutlinedTextField(value, change, Modifier.fillMaxWidth(), label = { Text(label) },
-        visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None)
-}
-
-@Composable
-internal fun Action(label: String, enabled: Boolean = true, click: () -> Unit) {
-    Button(onClick = click, enabled = enabled, modifier = Modifier.fillMaxWidth()) { Text(label) }
-}
-
-@Composable
-internal fun Section(label: String) {
-    Text(label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
-        modifier = Modifier.padding(top = 10.dp))
-}
-
-@Composable
-internal fun Choices(options: List<Pair<String,String>>, selected: String, change: (String) -> Unit) {
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        options.forEach { (key, label) ->
-            FilterChip(selected == key, { change(key) }, { Text(label) })
-        }
-    }
-}
-
-@Composable
-internal fun Panel.Wallet(selected: String, change: (String) -> Unit) {
-    Choices(accounts.map { it.id.toString() to (it.name + " · " + (it.currency ?: base)) }, selected, change)
 }
 
 @Composable
@@ -143,18 +136,26 @@ internal fun FinanceHost(app: IvyAndroidApp, unlocked: Boolean, content: @Compos
     val ar = LocalConfiguration.current.locales[0].language == "ar"
     val scope = rememberCoroutineScope()
     var stack by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
-    val p = remember(app, ar) { Panel(app, ar, scope,
-        { stack = ArrayList(stack + it) }, { stack = ArrayList(stack.dropLast(1)) }) }
+    val holder = rememberSaveableStateHolder()
+    val focus = LocalFocusManager.current
+    val p = remember(app, ar, holder, focus) { Panel(app, ar, scope, {
+        if (stack.lastOrNull() != it) {
+            focus.clearFocus()
+            stack = ArrayList(stack + it)
+        }
+    }, {
+        focus.clearFocus()
+        stack.lastOrNull()?.let { holder.removeState(it) }
+        stack = ArrayList(stack.dropLast(1))
+    }) }
     val route = stack.lastOrNull().orEmpty()
-    val section = route.substringBefore("/")
-    val key = route.substringAfter("/", "")
     val recovery = app.vault.prefs
     var welcome by rememberSaveable { mutableStateOf(!recovery.getBoolean("asked", false)
         && !app.legacyPrefs.getBoolean("onboarding_completed", false)) }
     val link: @Composable (String, String?) -> Unit = { target, tx ->
-        FilledTonalButton(onClick = { p.go(if (tx == null) target else target + "/" + tx) },
-            modifier = Modifier.padding(horizontal = 16.dp)) {
-            Text(p.title(target))
+        Row(Modifier.padding(horizontal = 16.dp)) {
+            OptionRow(if (target == "receipt") R.drawable.ic_add_attachment else R.drawable.home_more_menu_loans,
+                p.title(target)) { p.go(if (tx == null) target else "$target/$tx") }
         }
     }
     var revision by remember { mutableLongStateOf(0) }
@@ -168,7 +169,9 @@ internal fun FinanceHost(app: IvyAndroidApp, unlocked: Boolean, content: @Compos
         onDispose { p.db.invalidationTracker.removeObserver(updates) }
     }
     CompositionLocalProvider(LocalFinanceLink provides link, com.ivy.ui.LocalLedgerRevision provides revision,
-        com.ivy.ui.LocalOpenPeople provides { p.go("people") }) {
+        com.ivy.ui.LocalOpenPeople provides { p.go("people") },
+        com.ivy.ui.LocalOpenFinance provides p.go,
+        com.ivy.ui.LocalWalletSms provides { wallet, tint, small -> p.WalletSms(wallet, tint, small) }) {
         content()
     }
     if (unlocked && welcome) {
@@ -182,8 +185,29 @@ internal fun FinanceHost(app: IvyAndroidApp, unlocked: Boolean, content: @Compos
     }
     if (route.isEmpty()) {
         if (unlocked && !welcome && app.nav.currentScreen is com.ivy.navigation.MainScreen) p.WeeklyPrompt()
-        return
     }
+    val lastRoute = remember { mutableStateOf(route) }
+    if (route.isNotEmpty()) lastRoute.value = route
+    AnimatedVisibility(
+        visible = route.isNotEmpty(),
+        enter = fadeIn(tween(150)) + slideInVertically(tween(210)) { it / 12 },
+        exit = fadeOut(tween(135)) + slideOutVertically(tween(165)) { it / 14 }
+    ) {
+        val page = route.ifEmpty { lastRoute.value }
+        WalletPage(p, page, stack.size.coerceAtLeast(1), unlocked, holder)
+    }
+}
+
+@Composable
+private fun WalletPage(
+    p: Panel,
+    route: String,
+    depth: Int,
+    unlocked: Boolean,
+    holder: androidx.compose.runtime.saveable.SaveableStateHolder
+) {
+    val section = route.substringBefore("/")
+    val key = route.substringAfter("/", "")
     BackHandler { if (!p.busy && unlocked) p.back() }
     DisposableEffect(p) {
         val watcher = object : InvalidationTracker.Observer("finance", "transactions", "accounts", "loans", "loan_records") {
@@ -198,43 +222,56 @@ internal fun FinanceHost(app: IvyAndroidApp, unlocked: Boolean, content: @Compos
         ActiveBill.id = if (openGroup) key else null
         onDispose { ActiveBill.id = null }
     }
-    val colors = if (isSystemInDarkTheme()) darkColorScheme(primary = Color(0xFF7BDAC6))
-        else lightColorScheme(primary = Color(0xFF006B5D), secondaryContainer = Color(0xFFC3F2E8))
-    MaterialTheme(colorScheme = colors) {
-        Surface(Modifier.fillMaxSize()) {
-            Column(Modifier.systemBarsPadding().imePadding().padding(horizontal = 20.dp)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    TextButton({ if (!p.busy) p.back() }) { Text(p.t("Back", "رجوع")) }
-                    Text(p.title(section), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val typography = MaterialTheme.typography.copy(
+        bodyLarge = UI.typo.b2, bodyMedium = UI.typo.b2, bodySmall = UI.typo.c,
+        titleLarge = UI.typo.b1, titleMedium = UI.typo.b2,
+        labelLarge = UI.typo.b2.copy(fontWeight = FontWeight.Bold)
+    )
+    MaterialTheme(typography = typography) {
+        Surface(Modifier.fillMaxSize(), color = UI.colors.pure, contentColor = UI.colors.pureInverse) {
+            Column(Modifier.systemBarsPadding().imePadding()) {
+                IvyToolbar(onBack = { if (!p.busy && unlocked) p.back() }) {
+                    Spacer(Modifier.width(16.dp))
+                    Text(p.title(section), Modifier.weight(1f),
+                        style = UI.typo.b1.style(fontWeight = FontWeight.ExtraBold))
+                    if (p.busy || !p.ready) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.width(20.dp))
                 }
-                if (p.busy || !p.ready) LinearProgressIndicator(Modifier.fillMaxWidth())
-                if (p.ready) key(route) {
-                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        with(p) {
-                            when (section) {
-                                "backup" -> BackupScreen()
-                                "sms" -> SmsScreen()
-                                "teach" -> TeachScreen(key)
-                                "people" -> PeopleScreen()
-                                "person" -> PersonScreen(key)
-                                "loan" -> LoanScreen(key)
-                                "pay" -> PayScreen(key)
-                                "groups" -> GroupsScreen(key)
-                                "bill" -> BillScreen(key)
-                                "receipt" -> ReceiptScreen(key)
-                                else -> {
-                                    val count = rows.of<Notice>("sms").values.count { it.status == "review" } +
-                                        rows.of<Checkpoint>("check").values.count { it.state == "pending" }
-                                    Section(t("Review and organize", "المراجعة والتنظيم"))
-                                    listOf("sms", "people", "groups", "backup").forEach {
-                                        Action(title(it) + if (it == "sms") " · " + count else "") { go(it) }
-                                    }
-                                    BackupSummary()
+                if (p.ready) AnimatedContent(
+                    targetState = route to depth,
+                    transitionSpec = {
+                        val sign = if ((targetState.second > initialState.second) != rtl) 1 else -1
+                        (slideInHorizontally(tween(210)) { sign * it / 6 } + fadeIn(tween(180))) togetherWith
+                            (slideOutHorizontally(tween(170)) { -sign * it / 8 } + fadeOut(tween(125)))
+                    },
+                    label = "Wallet navigation"
+                ) { (page, _) ->
+                    val id = page.substringAfter("/", "")
+                    holder.SaveableStateProvider(page) {
+                        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                            .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 36.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            with(p) {
+                                when (page.substringBefore("/")) {
+                                    "backup" -> BackupScreen()
+                                    "sms" -> SmsScreen(id)
+                                    "sender" -> SenderPicker(id)
+                                    "vendor" -> SenderScreen(id)
+                                    "history" -> HistoryScreen(id)
+                                    "paste" -> PasteScreen(id)
+                                    "teach" -> TeachScreen(id)
+                                    "people" -> PeopleScreen()
+                                    "person" -> PersonScreen(id)
+                                    "loan" -> LoanScreen(id)
+                                    "pay" -> PayScreen(id)
+                                    "groups" -> GroupsScreen(id)
+                                    "bill" -> BillScreen(id)
+                                    "receipt" -> ReceiptScreen(id)
+                                    else -> SmsScreen("")
                                 }
                             }
                         }
-                        Spacer(Modifier.height(30.dp))
                     }
                 }
             }
@@ -255,15 +292,12 @@ internal fun LinkedEntry(kind: String, id: String, legacy: @Composable () -> Uni
         null -> LinearProgressIndicator(Modifier.fillMaxWidth())
         "" -> legacy()
         else -> {
-            val ar = LocalConfiguration.current.locales[0].language == "ar"
-            val person = if (kind == "loan") target else null
-            Column(Modifier.fillMaxSize().systemBarsPadding().padding(24.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                TextButton({ app.nav.back() }) { Text(if (ar) "رجوع" else "Back") }
-                Text(if (ar) "يرتبط هذا السجل بدفعات أخرى. افتح التفاصيل لمراجعتها معاً."
-                    else "This entry belongs to a payment or group bill. Open its details to review the full history.")
-                if (person != null) com.ivy.ui.FinanceLink("person", person)
-                else com.ivy.ui.FinanceLink("receipt", id)
+            val open = com.ivy.ui.LocalOpenFinance.current
+            LaunchedEffect(target, id) {
+                if (open != null) {
+                    app.nav.back()
+                    open(if (kind == "loan") "person/$target" else "receipt/$id")
+                }
             }
         }
     }

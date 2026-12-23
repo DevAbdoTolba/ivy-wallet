@@ -129,17 +129,20 @@ class RootActivity : AppCompatActivity(), RootScreen {
             var admitted by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
             if (appLocked == false) admitted = true
             if (admitted) {
-                FinanceHost(application as IvyAndroidApp, appLocked == false) {
-                    CompositionLocalProvider(LocalViewModelStoreOwner provides screenOwner) {
-                        NavigationRoot(navigation = navigation) { screen ->
-                            IvyUI(
-                                design = appDesign(ivyContext),
-                                includeSurface = screen?.isLegacy ?: true,
-                                timeConverter = timeConverter,
-                                timeProvider = timeProvider,
-                                timeFormatter = timeFormatter,
-                            ) {
-                                IvyNavGraph(screen)
+                val design = appDesign(ivyContext)
+                com.ivy.design.l0_system.IvyTheme(design.context().theme, design) {
+                    FinanceHost(application as IvyAndroidApp, appLocked == false) {
+                        CompositionLocalProvider(LocalViewModelStoreOwner provides screenOwner) {
+                            NavigationRoot(navigation = navigation) { screen ->
+                                IvyUI(
+                                    design = appDesign(ivyContext),
+                                    includeSurface = screen?.isLegacy ?: true,
+                                    timeConverter = timeConverter,
+                                    timeProvider = timeProvider,
+                                    timeFormatter = timeFormatter,
+                                ) {
+                                    IvyNavGraph(screen)
+                                }
                             }
                         }
                     }

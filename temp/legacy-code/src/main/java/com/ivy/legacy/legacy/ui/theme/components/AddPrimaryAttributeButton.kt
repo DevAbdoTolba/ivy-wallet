@@ -47,9 +47,9 @@ fun AddPrimaryAttributeButton(
 /** A content slot lets the same button show a subtitle or a count. */
 @Composable
 fun AddPrimaryAttributeButton(
-    modifier: Modifier,
     @DrawableRes icon: Int,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
     content: @Composable RowScope.() -> Unit
 ) {
     Row(

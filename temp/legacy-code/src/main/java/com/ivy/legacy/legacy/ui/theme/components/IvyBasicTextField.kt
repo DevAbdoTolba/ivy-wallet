@@ -31,10 +31,11 @@ import com.ivy.legacy.utils.selectEndTextFieldValue
 @Suppress("ParameterNaming")
 @Composable
 fun IvyBasicTextField(
-    modifier: Modifier = Modifier,
     value: TextFieldValue,
-    textColor: Color = UI.colors.pureInverse,
     hint: String?,
+    modifier: Modifier = Modifier,
+    inputModifier: Modifier = Modifier,
+    textColor: Color = UI.colors.pureInverse,
     visualTransformation: VisualTransformation = VisualTransformation.None,
     keyboardOptions: KeyboardOptions = KeyboardOptions(
         autoCorrect = true,
@@ -43,7 +44,6 @@ fun IvyBasicTextField(
         capitalization = KeyboardCapitalization.Sentences
     ),
     keyboardActions: KeyboardActions? = null,
-    inputModifier: Modifier = Modifier,
     onValueChanged: (TextFieldValue) -> Unit
 ) {
     val isEmpty = value.text.isBlank()

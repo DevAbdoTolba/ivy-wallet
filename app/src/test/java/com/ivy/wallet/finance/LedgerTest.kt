@@ -6,6 +6,7 @@ import com.ivy.base.legacy.Theme
 import com.ivy.data.db.IvyRoomDatabase
 import com.ivy.data.db.entity.AccountEntity
 import com.ivy.data.db.entity.SettingsEntity
+import com.ivy.data.model.LoanType
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.encodeToString
 import org.junit.After
@@ -88,6 +89,55 @@ class LedgerTest {
         ledger.undo(tx)
         assertTrue(db.loanRecordDao.findAll().isEmpty())
         assertEquals(3, db.transactionDao.findAll().size)
+    }
+
+    @Test fun optionalPurposeAndPersonAreSavedAtomically() = runBlocking {
+        val person = Person("Mona")
+        val amount = "٩٠٠٫٥٠".minor("EGP")
+        suspend fun create(items: List<Part>) = ledger.startLoan(
+            person, true, wallet, "EGP", amount, "", items, lend = false, advance = false
+        )
+        assertTrue(runCatching { create(listOf(Part("Food", 500))) }.isFailure)
+        assertNull(ledger.load<Person>("person", person.id))
+        val key = create(emptyList())
+        assertEquals(person, ledger.load<Person>("person", person.id))
+        assertEquals("Mona", db.loanDao.findAll().single().name)
+        assertEquals(amount, ledger.load<Debt>("debt", key)?.parts?.single()?.amount)
+        assertEquals(0L, ledger.balance(wallet, Long.MAX_VALUE))
+        assertTrue(runCatching { create(emptyList()) }.isFailure)
+        assertEquals(1, db.loanDao.findAll().size)
+    }
+
+    @Test fun simplePaymentsRespectOrderCurrencyAndDirection() = runBlocking {
+        val books = Part("Books", 5000)
+        val lunch = Part("Lunch", 3500)
+        val fare = Part("Fare", 6000)
+        val first = ledger.createLoan(who.id, wallet, "School", listOf(books, lunch), true)
+        val second = ledger.createLoan(who.id, wallet, "Taxi", listOf(fare), true)
+        ledger.createLoan(who.id, wallet, "Loan", listOf(Part("Other", 300)), false)
+        db.writeAccountDao.save(AccountEntity("Euro", "EUR", 0, id = other.uuid()))
+        ledger.createLoan(who.id, other, "Euro", listOf(Part("Euro", 1000)), true)
+        val group = LoanBalance(LoanType.LEND, "EGP")
+        suspend fun open(replacing: String? = null) = openItems(
+            who.id, db.loanDao.findAll().reversed(), ledger.rows.all().of("debt"),
+            ledger.rows.all().of<Payment>("payment").values, replacing
+        )
+        assertEquals(3, open().size)
+        val items = open().getValue(group)
+        val split = items.distribute(9000)
+        assertEquals(listOf(first, first, second), split.map { it.loan })
+        assertEquals(listOf(5000L, 3500L, 500L), split.map { it.amount })
+        assertTrue(items.distribute(14501).isEmpty())
+        assertTrue(items.manualSplit(mapOf(fare.id to "61"), "EGP").isEmpty())
+        val tx = ledger.post(wallet, 9000, "SMS")
+        ledger.pay(wallet, who.id, split, tx)
+        assertEquals(5500L, open().getValue(group).single().left)
+        val custom = open(tx).getValue(group).manualSplit(mapOf(
+            fare.id to "٦٠", books.id to "30.00"
+        ), "EGP")
+        ledger.pay(wallet, who.id, custom, tx, tx)
+        assertEquals(listOf(2000L, 3500L), open().getValue(group).map { it.left })
+        assertEquals(5, db.transactionDao.findAll().size)
     }
 
     @Test fun groupClosureIsAtomicAndIdempotent() = runBlocking {

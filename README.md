@@ -15,7 +15,8 @@ Find preview APKs under **Artifacts** in [APK builds](https://github.com/DevAbdo
 - Select **final balance** only for templates that include the actual closing balance. Each wallet requests approval of its first discrepancy each Monday-based local week. Later automatic corrections can be reversed in balance history. Review historical imports against the opening balance. Keep unknown messages for review.
 - Open a transaction’s **Photos & receipt** to attach camera or gallery images. Check OCR, especially handwriting, quantities, discounts, totals and any uncertain lines. Scanning runs locally. Each photo is stored as a resized JPEG. Save the receipt details before splitting.
 - **Split bill** runs on one phone. Select the participants for each line, record merchant payments and repayments, and confirm incoming SMS links. At closing, review every movement. Only your outstanding debts become loans. Tap a linked transaction to see the original split. Share the settlement as an image.
-- **Loans** supports multiple loans per person. Enter a total and optional item checklist, then allocate a payment across open items in the same direction and currency. Use an existing SMS movement only once. Reverse a payment from the person’s statement.
+- In **Loans**, type a name or tap a person. Choose **I lent** or **I borrowed**, check the wallet, enter the amount and save. The name doubles as the loan title. Under **Options** you can add a purpose, list items or turn off **Record in wallet** for money already recorded.
+- Tap a person and choose **Collect** or **Repay**. Enter a partial payment or tap **Full amount**. Payments go to the oldest outstanding items first, within one direction and currency. **Options** lets you choose the split or link an existing transaction, including an SMS payment. Use **Payments** to edit or reverse a payment.
 - **Local backups** uses a fixed folder selected with Android's folder picker. Create a dedicated folder such as Documents/Ivy Wallet. Choose a passphrase of at least eight characters and keep it separately. Save the entire directory, including Pictures, when moving phones. Losing the passphrase prevents recovery. Android may delay background backups or require selecting the folder again. Check the verification timestamp before uninstalling. The original unencrypted Ivy export covers basic data only.
 
 ## العربية
@@ -26,7 +27,8 @@ Find preview APKs under **Artifacts** in [APK builds](https://github.com/DevAbdo
 - افتح **المزيد** للوصول مباشرة إلى الرسائل وتقسيم الفواتير والنسخ الاحتياطية والديون.
 - ستطلب المحفظة موافقتك على أول فرق في كل أسبوع يبدأ يوم الاثنين. يمكن مراجعة التسويات وعكسها. إذا منع أندرويد الوصول إلى الرسائل، استخدم اللصق اليدوي.
 - أضف صورة من شاشة المعاملة وراجع الأسعار والكميات المكتوبة بخط اليد قبل تقسيم الفاتورة. حدّد نصيب كل شخص وسجّل المدفوعات والباقي. عند إغلاق المجموعة تتحول المبالغ المتبقية الخاصة بك فقط إلى ديون.
-- افتح حساب الشخص لسداد دين على دفعات أو توزيع دفعة واحدة على عدة بنود. اربط المعاملة البنكية الموجودة لتجنب تسجيل المبلغ مرتين.
+- من **الديون** اكتب اسم الشخص أو اختره، ثم اضغط **أقرضت** أو **اقترضت**. راجع المحفظة وأدخل المبلغ واحفظ. من **خيارات** يمكنك إضافة الغرض أو تقسيم الدين إلى بنود أو إيقاف **تسجيل في المحفظة** إذا كنت قد سجلت المبلغ بالفعل.
+- افتح حساب الشخص واختر **تحصيل** أو **سداد**. أدخل دفعة جزئية أو اضغط **المبلغ بالكامل**. تُسدّد البنود الأقدم أولاً لكل عملة واتجاه على حدة. افتح **خيارات** لتحديد حصة كل بند أو ربط معاملة موجودة من الرسائل. يمكنك تعديل الدفعة أو عكسها من **الدفعات**.
 - اختر مجلداً ثابتاً للنسخ الاحتياطية واحفظ عبارة المرور خارج التطبيق. احتفظ بالمجلد كاملاً مع الصور. بعد إعادة التثبيت اختر المجلد وأدخل العبارة ثم اختر أحدث نسخة سليمة. لا يمكن استعادة نسخة مشفرة دون عبارة المرور.
 
 ## Try it with sample data · تجربة ببيانات وهمية

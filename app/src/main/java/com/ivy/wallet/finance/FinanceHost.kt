@@ -42,7 +42,7 @@ internal fun dateText(millis: Long) = DateFormat.getDateTimeInstance(DateFormat.
 
 internal class Panel(
     val app: IvyAndroidApp, val ar: Boolean, val scope: CoroutineScope,
-    val go: (String) -> Unit, val back: () -> Unit
+    val go: (String) -> Unit, val back: () -> Unit, val clearLoanSearch: () -> Unit
 ) {
     val ledger = app.ledger
     val db = ledger.db
@@ -114,7 +114,7 @@ internal class Panel(
 
     fun title(section: String): String = when (section) {
         "receipt" -> t("Photos & receipt", "الصور والفاتورة")
-        "people" -> t("People & loans", "الأشخاص والديون")
+        "people" -> t("Loans", "الديون")
         "person" -> t("Account statement", "كشف حساب الشخص")
         "bill", "groups" -> t("Group bills", "الفواتير الجماعية")
         "sms" -> t("SMS", "الرسائل")
@@ -146,6 +146,8 @@ internal fun FinanceHost(app: IvyAndroidApp, unlocked: Boolean, content: @Compos
         focus.clearFocus()
         stack.lastOrNull()?.let { holder.removeState(it) }
         stack = ArrayList(stack.dropLast(1))
+    }, {
+        if (stack.getOrNull(stack.lastIndex - 1) == "people") holder.removeState("people")
     }) }
     val route = stack.lastOrNull().orEmpty()
     val recovery = app.vault.prefs
@@ -240,7 +242,14 @@ private fun WalletPage(
                 IvyToolbar(onBack = { if (!p.busy && unlocked) p.back() }) {
                     Spacer(Modifier.width(16.dp))
                     Text(
-                        text = if (section == "vendor") Uri.decode(key) else p.title(section),
+                        text = when (section) {
+                            "vendor" -> Uri.decode(key)
+                            "person" -> p.people[key]?.name ?: p.title(section)
+                            "loan" -> if (p.ready) p.loanHeading(key) else p.title(section)
+                            "pay" -> p.paymentLabel(key.substringAfter("/").substringBefore("/") == "LEND") +
+                                " · " + p.people[key.substringBefore("/")]?.name.orEmpty()
+                            else -> p.title(section)
+                        },
                         modifier = Modifier.weight(1f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,

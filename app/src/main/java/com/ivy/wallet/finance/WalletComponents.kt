@@ -58,6 +58,7 @@ internal fun Field(
     value: String,
     secret: Boolean = false,
     multiline: Boolean = false,
+    keyboardType: KeyboardType = KeyboardType.Text,
     change: (String) -> Unit
 ) {
     // The parent owns the text. Keep selection and IME composition locally, including Arabic input.
@@ -76,7 +77,7 @@ internal fun Field(
                 modifier = Modifier.fillMaxWidth(),
                 value = current,
                 hint = label,
-                keyboardOptions = KeyboardOptions(keyboardType = if (secret) KeyboardType.Password else KeyboardType.Text),
+                keyboardOptions = KeyboardOptions(keyboardType = if (secret) KeyboardType.Password else keyboardType),
                 visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
                 onValueChanged = update
             )
@@ -170,7 +171,7 @@ internal fun Choices(options: List<Pair<String, String>>, selected: String, chan
 }
 
 @Composable
-internal fun Panel.Wallet(selected: String, change: (String) -> Unit) {
+internal fun Panel.Wallet(selected: String, currency: String? = null, change: (String) -> Unit) {
     var show by rememberSaveable { mutableStateOf(false) }
     val account = accounts.find { it.id.toString() == selected }
     Row(Modifier.fillMaxWidth().clip(UI.shapes.r4).border(2.dp, UI.colors.medium, UI.shapes.r4)
@@ -189,7 +190,7 @@ internal fun Panel.Wallet(selected: String, change: (String) -> Unit) {
     }
     AnimatedVisibility(show) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            accounts.forEach { item ->
+            accounts.filter { currency == null || (it.currency ?: base) == currency }.forEach { item ->
                 ListItem(
                     icon = item.icon,
                     defaultIcon = R.drawable.ic_custom_account_s,

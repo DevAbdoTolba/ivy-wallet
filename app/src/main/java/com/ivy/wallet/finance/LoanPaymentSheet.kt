@@ -30,7 +30,7 @@ import com.ivy.wallet.ui.theme.modal.edit.AmountModal
 import java.util.UUID
 import kotlinx.serialization.encodeToString
 
-internal fun Panel.paymentLabel(collect: Boolean) =
+internal fun Panel.paymentLabel(collect: Boolean): String =
     if (collect) t("Collect", "تحصيل") else t("Repay", "سداد")
 
 @Composable
@@ -61,7 +61,9 @@ internal fun BoxWithConstraintsScope.PaymentSheet(
     var custom by rememberSaveable { mutableStateOf(prior != null && items.size > 1) }
     var options by rememberSaveable { mutableStateOf(existing || custom) }
     var draft by rememberSaveable {
-        mutableStateOf(codec.encodeToString(prior?.allocations.orEmpty().associate { it.part to it.amount.show(currency) }))
+        mutableStateOf(
+            codec.encodeToString(prior?.allocations.orEmpty().associate { it.part to it.amount.show(currency) })
+        )
     }
     val inputs = remember(draft) { codec.decodeFromString<Map<String, String>>(draft) }
     val splits = remember(custom, amount, inputs, items) {
@@ -69,7 +71,9 @@ internal fun BoxWithConstraintsScope.PaymentSheet(
     }
     val total = splits.map { it.amount }.total()
     val eligible = remember(existing, wallet, panel.rows, panel.txs, left, prior) {
-        if (!existing) emptyList() else {
+        if (!existing) {
+            emptyList()
+        } else {
             val used = panel.rows.filter { it.kind == "used" }.map { it.id }.toSet()
             val type = if (book.collect) TransactionType.INCOME else TransactionType.EXPENSE
             panel.txs.filter {
@@ -87,7 +91,8 @@ internal fun BoxWithConstraintsScope.PaymentSheet(
     val title = if (prior == null) "$verb · $label" else panel.t("Edit payment", "تعديل الدفعة")
     val linkLabel = panel.t("Link a transaction", "ربط معاملة")
     LoanSheet(
-        title = title, close = close,
+        title = title,
+        close = close,
         primary = {
             ModalCheck(label = verb + " " + total.show(currency) + " " + currency, enabled = ready) {
                 panel.runTask(done = close) {
@@ -127,7 +132,10 @@ internal fun BoxWithConstraintsScope.PaymentSheet(
                     if (items.size == 1) existing = true
                 }) {
                     Text(
-                        if (items.size > 1) panel.t("Split or link a transaction", "توزيع الدفعة أو ربط معاملة") else linkLabel,
+                        if (items.size > 1) panel.t(
+                                "Split or link a transaction",
+                                "توزيع الدفعة أو ربط معاملة"
+                            ) else linkLabel,
                         style = UI.typo.b2.style()
                     )
                 }
@@ -135,21 +143,32 @@ internal fun BoxWithConstraintsScope.PaymentSheet(
             AnimatedVisibility(options) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (items.size > 1) {
-                        IvyCheckboxWithText(text = panel.t("Split by item", "توزيع حسب البنود"), checked = custom) { enable ->
-                            if (enable) draft = codec.encodeToString(splits.associate { it.part to it.amount.show(currency) })
-                            else amount = if (existing) selected?.amount?.units(currency) ?: 0L else total
+                        IvyCheckboxWithText(
+                            text = panel.t("Split by item", "توزيع حسب البنود"),
+                            checked = custom
+                        ) { enable ->
+                            if (enable) {
+                                draft = codec.encodeToString(splits.associate { it.part to it.amount.show(currency) })
+                            } else {
+                                amount = if (existing) selected?.amount?.units(currency) ?: 0L else total
+                            }
                             custom = enable
                         }
                     }
                     if (custom) {
                         items.forEach { item ->
                             val name = listOf(item.title, item.part.title).distinct().joinToString(" · ")
-                            Field(name + " / " + item.left.show(currency), inputs[item.part.id].orEmpty(),
-                                keyboardType = KeyboardType.Decimal) { input ->
+                            Field(
+                                name + " / " + item.left.show(currency),
+                                inputs[item.part.id].orEmpty(),
+                                keyboardType = KeyboardType.Decimal
+                            ) { input ->
                                 draft = codec.encodeToString(inputs + (item.part.id to input))
                             }
                         }
-                        if (splits.isEmpty()) Caption(panel.t("Check each item’s remaining balance.", "راجع المبلغ المتبقي لكل بند."))
+                        if (splits.isEmpty()) Caption(
+                                panel.t("Check each item’s remaining balance.", "راجع المبلغ المتبقي لكل بند.")
+                            )
                     }
                     IvyCheckboxWithText(text = linkLabel, checked = existing) {
                         existing = it
@@ -157,23 +176,35 @@ internal fun BoxWithConstraintsScope.PaymentSheet(
                         if (!existing && !custom) options = false
                     }
                     if (existing) {
-                        if (eligible.isEmpty()) Caption(panel.t("No matching transactions", "لا توجد معاملات مناسبة"))
-                        else panel.SelectTransaction(eligible, link) { tx ->
+                        if (eligible.isEmpty()) {
+                            Caption(panel.t("No matching transactions", "لا توجد معاملات مناسبة"))
+                        } else {
+                            panel.SelectTransaction(eligible, link) { tx ->
                             link = tx
                             val match = eligible.find { it.id.toString() == tx }
                             if (match != null) amount = match.amount.units(currency)
                         }
-                        if (!matches && selected != null) Caption(panel.t(
-                            "The split must match the transaction.", "يجب أن يساوي مجموع البنود قيمة المعاملة."
-                        ))
+                        }
+                        if (!matches && selected != null) {
+                            Caption(
+                            panel.t(
+                            "The split must match the transaction.",
+                                "يجب أن يساوي مجموع البنود قيمة المعاملة."
+                        )
+                        )
+                        }
                     }
                 }
             }
         }
     }
     AmountModal(
-        id = remember(amount) { UUID.randomUUID() }, visible = changing, currency = currency,
-        initialAmount = amount.legacy(currency), dismiss = { changing = false }, decimalCountMax = scale(currency)
+        id = remember(amount) { UUID.randomUUID() },
+        visible = changing,
+        currency = currency,
+        initialAmount = amount.legacy(currency),
+        dismiss = { changing = false },
+        decimalCountMax = scale(currency)
     ) { value ->
         val units = runCatching { value.units(currency) }.getOrNull()
         amount = units?.takeIf { it in 1..left } ?: 0L

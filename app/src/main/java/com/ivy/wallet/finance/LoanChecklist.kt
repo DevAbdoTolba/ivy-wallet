@@ -59,14 +59,16 @@ internal fun Panel.Checklist(book: LoanBook, select: (String) -> Unit) {
                 val day = loan.dateTime?.toLocalDate()?.toString().orEmpty()
                 Section(loan.name + " · " + day)
             }
-            if (split || book.loans.size > 1) debt.parts.forEach { item ->
+            if (split || book.loans.size > 1) {
+                debt.parts.forEach { item ->
                 key(item.id) {
                     val allocations = byPart[item.id].orEmpty()
                     val paid = allocations.map { it.amount }.total()
                     val done = paid == item.amount
                     var expanded by rememberSaveable { mutableStateOf(false) }
                     val background by animateColorAsState(
-                        if (done) Ivy.copy(alpha = .16f) else UI.colors.medium, label = "Paid item"
+                        if (done) Ivy.copy(alpha = .16f) else UI.colors.medium,
+                        label = "Paid item"
                     )
                     val treatment = if (done) TextDecoration.LineThrough else TextDecoration.None
                     fun open() {
@@ -81,21 +83,32 @@ internal fun Panel.Checklist(book: LoanBook, select: (String) -> Unit) {
                                 if (done) expanded = !expanded else select("pay/" + item.id)
                             }
                             Column(Modifier.weight(1f)) {
-                                Text(item.title, textDecoration = treatment,
-                                    style = UI.typo.b1.style(fontWeight = FontWeight.ExtraBold))
+                                Text(
+                                    item.title,
+                                    textDecoration = treatment,
+                                    style = UI.typo.b1.style(fontWeight = FontWeight.ExtraBold)
+                                )
                                 val amount = if (paid > 0 && !done) paid.show(book.currency) + " / " else ""
-                                Text(amount + item.amount.show(book.currency) + " " + book.currency,
-                                    textDecoration = treatment, style = UI.typo.b2.style().copy(
+                                Text(
+                                    amount + item.amount.show(book.currency) + " " + book.currency,
+                                    textDecoration = treatment,
+                                    style = UI.typo.b2.style().copy(
                                         textDirection = androidx.compose.ui.text.style.TextDirection.Ltr
-                                    ))
+                                    )
+                                )
                             }
                             if (allocations.isNotEmpty()) {
                                 TextButton({ expanded = !expanded }) {
                                     val count = allocations.size
-                                    val label = if (count == 1) t("1 payment", "دفعة واحدة")
-                                        else t("$count payments", "الدفعات · $count")
-                                    Text(label + if (expanded) " ▴" else " ▾",
-                                        style = UI.typo.c.style(color = UI.colors.pureInverse.copy(alpha = .72f)))
+                                    val label = if (count == 1) {
+                                        t("1 payment", "دفعة واحدة")
+                                    } else {
+                                        t("$count payments", "الدفعات · $count")
+                                    }
+                                    Text(
+                                        label + if (expanded) " ▴" else " ▾",
+                                        style = UI.typo.c.style(color = UI.colors.pureInverse.copy(alpha = .72f))
+                                    )
                                 }
                             }
                         }
@@ -104,16 +117,22 @@ internal fun Panel.Checklist(book: LoanBook, select: (String) -> Unit) {
                                 allocations.forEach payment@{ part ->
                                     val time = byRecord[part.record]?.dateTime?.toEpochMilli() ?: return@payment
                                     TextButton({ select("record/" + part.record) }) {
-                                        Text(dateText(time) + " · " + part.amount.show(book.currency), style = UI.typo.b2.style())
+                                        Text(
+                                            dateText(time) + " · " + part.amount.show(book.currency),
+                                            style = UI.typo.b2.style()
+                                        )
                                     }
                                 }
-                                if (!done) TextButton({ select("pay/" + item.id) }) {
+                                if (!done) {
+                                    TextButton({ select("pay/" + item.id) }) {
                                     Text(paymentLabel(book.collect) + " · " + (item.amount - paid).show(book.currency))
+                                }
                                 }
                             }
                         }
                     }
                 }
+            }
             }
             debt.group?.let { bill ->
                 TextButton({ go("bill/$bill") }) { Text(t("Group details", "تفاصيل المجموعة")) }

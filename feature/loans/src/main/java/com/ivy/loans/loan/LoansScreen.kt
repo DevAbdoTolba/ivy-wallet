@@ -79,12 +79,13 @@ fun BoxWithConstraintsScope.LoansScreen(screen: LoansScreen) {
 @Composable
 fun BoxWithConstraintsScope.LoansContent(
     state: LoanScreenState,
+    modifier: Modifier = Modifier,
     personNames: List<String>? = null,
     onEventHandler: (LoanScreenEvent) -> Unit = {}
 ) {
     val nav = navigation()
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxSize()
             .systemBarsPadding()
             .horizontalSwipeListener(

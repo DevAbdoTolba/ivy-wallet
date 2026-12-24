@@ -32,8 +32,10 @@ internal fun openItems(
         val group = LoanBalance(loan.type, debt.currency)
         for (part in debt.parts) {
             val left = part.amount - (paid[part.id] ?: 0L)
-            if (left > 0) result.getOrPut(group) { mutableListOf() }
+            if (left > 0) {
+                result.getOrPut(group) { mutableListOf() }
                 .add(OpenItem(key, loan.name, part, left, loan.accountId?.toString()))
+            }
         }
     }
     return result

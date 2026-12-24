@@ -27,23 +27,23 @@ internal data class LoanBook(
     val left get() = (principal - paid).coerceAtLeast(0L)
     val first get() = loans.first()
     val collect get() = key.group.type == LoanType.LEND
+}
 
-    fun display(): DisplayLoan {
-        val progress = if (principal > 0) (paid.toDouble() / principal).coerceIn(0.0, 1.0) else 1.0
-        val percent = java.lang.String.format(java.util.Locale.ROOT, "%.2f", progress * 100)
-        val title = first.toLegacyDomain().copy(
-            name = name,
-            color = first.color.takeIf { it != 0 } ?: Ivy.toArgb()
-        )
-        return DisplayLoan(
-            loan = title,
-            loanTotalAmount = principal.legacy(currency),
-            amountPaid = paid.coerceAtMost(principal).legacy(currency),
-            currencyCode = currency,
-            formattedDisplayText = "${paid.show(currency)} $currency / ${principal.show(currency)} $currency ($percent%)",
-            percentPaid = progress
-        )
-    }
+internal fun LoanBook.display(): DisplayLoan {
+    val progress = if (principal > 0) (paid.toDouble() / principal).coerceIn(0.0, 1.0) else 1.0
+    val percent = java.lang.String.format(java.util.Locale.ROOT, "%.2f", progress * 100)
+    val title = first.toLegacyDomain().copy(
+        name = name,
+        color = first.color.takeIf { it != 0 } ?: Ivy.toArgb()
+    )
+    return DisplayLoan(
+        loan = title,
+        loanTotalAmount = principal.legacy(currency),
+        amountPaid = paid.coerceAtMost(principal).legacy(currency),
+        currencyCode = currency,
+        formattedDisplayText = "${paid.show(currency)} $currency / ${principal.show(currency)} $currency ($percent%)",
+        percentPaid = progress
+    )
 }
 
 internal fun loanBooks(
@@ -78,12 +78,12 @@ internal fun loanBooks(
     }
 }
 
-internal fun List<LoanBook>.outstanding(type: LoanType) =
+internal fun List<LoanBook>.outstanding(type: LoanType): String =
     filter { it.key.group.type == type && it.left > 0 }.groupBy { it.currency }
         .map { (currency, books) -> books.map { it.left }.total().show(currency) + " " + currency }
         .joinToString(" · ")
 
-internal suspend fun Ledger.addFromIvy(data: CreateLoanData) = db.withTransaction {
+internal suspend fun Ledger.addFromIvy(data: CreateLoanData): java.util.UUID = db.withTransaction {
     val name = data.name.trim()
     val wallet = requireNotNull(data.account).id.toString()
     val currency = code(wallet)
@@ -94,8 +94,14 @@ internal suspend fun Ledger.addFromIvy(data: CreateLoanData) = db.withTransactio
     val who = matches.singleOrNull() ?: Person(name).also { save("person", it.id, it) }
     val title = data.note?.takeIf { it.isNotBlank() } ?: name
     val loan = LoanEntity(
-        name = title, type = data.type, accountId = wallet.uuid(), amount = data.amount,
-        dateTime = data.dateTime, note = data.note, color = data.color.toArgb(), icon = data.icon
+        name = title,
+        type = data.type,
+        accountId = wallet.uuid(),
+        amount = data.amount,
+        dateTime = data.dateTime,
+        note = data.note,
+        color = data.color.toArgb(),
+        icon = data.icon
     )
     db.writeLoanDao.save(loan)
     val key = loan.id.toString()
@@ -109,7 +115,7 @@ internal suspend fun Ledger.addFromIvy(data: CreateLoanData) = db.withTransactio
 }
 
 /** Editing a checklist never changes the principal, deletes a payment or detaches an allocation. */
-internal suspend fun Ledger.saveItems(key: String, before: Debt, items: List<Part>) = db.withTransaction {
+internal suspend fun Ledger.saveItems(key: String, before: Debt, items: List<Part>): Unit = db.withTransaction {
     require(load<Debt>("debt", key) == before)
     require(items.isNotEmpty() && items.distinctBy { it.id }.size == items.size)
     require(items.all { it.title.isNotBlank() && it.amount > 0 })
@@ -121,7 +127,7 @@ internal suspend fun Ledger.saveItems(key: String, before: Debt, items: List<Par
     save("debt", key, before.copy(parts = items, itemized = true))
 }
 
-internal suspend fun Ledger.deleteUnpaidLoan(key: String, before: Debt) = db.withTransaction {
+internal suspend fun Ledger.deleteUnpaidLoan(key: String, before: Debt): Unit = db.withTransaction {
     require(before.group == null && load<Debt>("debt", key) == before)
     require(db.loanRecordDao.findAllByLoanId(key.uuid()).isEmpty())
     require(db.transactionDao.findAll().none { it.loanId == key.uuid() })

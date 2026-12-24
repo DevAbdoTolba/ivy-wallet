@@ -108,6 +108,7 @@ fun BoxWithConstraintsScope.LoanDetailsScreen(
 @Composable
 fun BoxWithConstraintsScope.LoanDetailsContent(
     state: LoanDetailsScreenState,
+    modifier: Modifier = Modifier,
     extras: (@Composable () -> Unit)? = null,
     managed: Boolean = false,
     initialLoans: List<Loan> = listOfNotNull(state.loan),
@@ -116,7 +117,7 @@ fun BoxWithConstraintsScope.LoanDetailsContent(
     val itemColor = state.loan?.color?.toComposeColor() ?: Gray
 
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxSize()
             .background(itemColor)
     ) {

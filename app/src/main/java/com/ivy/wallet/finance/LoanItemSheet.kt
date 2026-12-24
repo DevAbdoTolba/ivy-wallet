@@ -87,28 +87,38 @@ internal fun BoxWithConstraintsScope.ItemSheet(panel: Panel, book: LoanBook, loa
                     Modifier.fillMaxWidth().clip(UI.shapes.r4).background(UI.colors.medium),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(Modifier.weight(1f).clickable {
+                    Column(
+                        Modifier.weight(1f).clickable {
                         title = item.title
                         price = item.amount.show(currency)
                         edit = item.id
-                    }.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                    }.padding(horizontal = 16.dp, vertical = 12.dp)
+                    ) {
                         Text(item.title, style = UI.typo.b1.style())
                         Text(item.amount.show(currency) + " " + currency, style = UI.typo.b2.style())
                     }
-                    if (item.id !in paid) TextButton({
+                    if (item.id !in paid) {
+                        TextButton({
                         draft = codec.encodeToString(items - item)
                         if (edit == item.id) reset()
                     }) { Text(panel.t("Remove", "حذف"), style = UI.typo.b2.style(color = Red)) }
+                    }
                 }
             }
             Row(Modifier.fillMaxWidth().background(Ivy.copy(alpha = .16f), UI.shapes.r4).padding(14.dp)) {
                 Column(Modifier.weight(1f)) {
                     Text(panel.t("Items total", "مجموع البنود"), style = UI.typo.c.style())
-                    Text((total - remainder).show(currency), style = UI.typo.b1.style(fontWeight = FontWeight.ExtraBold))
+                    Text(
+                        (total - remainder).show(currency),
+                        style = UI.typo.b1.style(fontWeight = FontWeight.ExtraBold)
+                    )
                 }
                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.End) {
                     Text(panel.t("Remaining", "المتبقي"), style = UI.typo.c.style())
-                    Text(remainder.show(currency) + " " + currency, style = UI.typo.b1.style(fontWeight = FontWeight.ExtraBold))
+                    Text(
+                        remainder.show(currency) + " " + currency,
+                        style = UI.typo.b1.style(fontWeight = FontWeight.ExtraBold)
+                    )
                 }
             }
             if (left > 0 || current != null) {
@@ -117,14 +127,20 @@ internal fun BoxWithConstraintsScope.ItemSheet(panel: Panel, book: LoanBook, loa
                 if (price.isNotEmpty() && value !in minimum..maximum) {
                     Caption(minimum.show(currency) + " – " + maximum.show(currency) + " " + currency)
                 }
-                if (valid && remainder > 0) IvyOutlinedButton(
+                if (valid && remainder > 0) {
+                    IvyOutlinedButton(
                     text = if (current == null) panel.t("Add item", "إضافة بند") else panel.t("Update", "تعديل"),
                     iconStart = R.drawable.ic_plus
                 ) {
                     draft = codec.encodeToString(updated())
                     reset()
                 }
-                if (current != null) TextButton({ reset() }) { Text(panel.t("Cancel edit", "إلغاء التعديل"), style = UI.typo.b2.style()) }
+                }
+                if (current != null) {
+                    TextButton(
+                        { reset() }
+                    ) { Text(panel.t("Cancel edit", "إلغاء التعديل"), style = UI.typo.b2.style()) }
+                }
             }
         }
     }
@@ -157,8 +173,13 @@ internal fun BoxWithConstraintsScope.EditBookSheet(panel: Panel, book: LoanBook,
     ) {
         Column(Modifier.padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Field(panel.t("Person’s name", "اسم الشخص"), name) { name = it }
-            Caption(if (unique) panel.t("Renaming updates this person everywhere.", "سيتغير اسم الشخص في كل السجلات.")
-                else panel.t("That name is already in use.", "هذا الاسم مستخدم بالفعل."))
+            Caption(
+                if (unique) {
+                    panel.t("Renaming updates this person everywhere.", "سيتغير اسم الشخص في كل السجلات.")
+                } else {
+                    panel.t("That name is already in use.", "هذا الاسم مستخدم بالفعل.")
+                }
+            )
         }
         IvyColorPicker(selectedColor = Color(color)) { color = it.toArgb() }
     }

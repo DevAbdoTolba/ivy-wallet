@@ -95,12 +95,26 @@ private fun BoxWithConstraintsScope.RecordSheet(panel: Panel, book: LoanBook, id
                     val item = panel.debts[allocation.loan]?.parts?.find { it.id == allocation.part }
                     Text(item?.title.orEmpty() + " · " + allocation.amount.show(book.currency) + " " + book.currency)
                 }
-                if (reverse) Caption(if (payment.created) panel.t(
+                if (reverse) {
+                    Caption(
+                        if (payment.created) {
+                        panel.t(
                     "All items in this payment will reopen and its wallet entry will be removed.",
                     "سيُعكس توزيع الدفعة بالكامل وتُحذف حركتها من المحفظة."
-                ) else panel.t("The linked bank transaction stays in your wallet.", "ستبقى المعاملة البنكية في محفظتك."))
-                else TextButton({ reverse = true }) { Text(panel.t("Reverse payment", "عكس الدفعة")) }
-            } else Caption(panel.t("Original record · read only", "سجل سابق للعرض فقط"))
+                )
+                    } else {
+                        panel.t(
+                            "The linked bank transaction stays in your wallet.",
+                            "ستبقى المعاملة البنكية في محفظتك."
+                        )
+                    }
+                    )
+                } else {
+                    TextButton({ reverse = true }) { Text(panel.t("Reverse payment", "عكس الدفعة")) }
+                }
+            } else {
+                Caption(panel.t("Original record · read only", "سجل سابق للعرض فقط"))
+            }
         }
     }
 }
@@ -114,30 +128,40 @@ private fun BoxWithConstraintsScope.DeleteSheet(panel: Panel, book: LoanBook, ke
     val nav = navigation()
     val close = { select("") }
     LoanSheet(
-        title = panel.t("Delete loan?", "حذف الدين؟"), close = close,
+        title = panel.t("Delete loan?", "حذف الدين؟"),
+        close = close,
         primary = {
             if (allowed && debt != null) {
                 ModalNegativeButton(panel.t("Delete", "حذف"), R.drawable.ic_delete, !panel.busy) {
-                    panel.runTask(done = { close(); nav.back() }) {
+                    panel.runTask(done = {
+                        close();
+                    nav.back()
+                    }) {
                         panel.ledger.deleteUnpaidLoan(requireNotNull(loan).id.toString(), debt)
                     }
                 }
-            } else ModalCheck(label = panel.t("Close", "إغلاق"), onClick = close)
+            } else {
+                ModalCheck(label = panel.t("Close", "إغلاق"), onClick = close)
+            }
         }
     ) {
         Column(Modifier.padding(horizontal = 24.dp)) {
             if (loan == null) {
                 book.loans.forEach {
-                    TextButton({ select("delete/" + it.id) }) { Text(it.name + " · " + it.amount + " " + book.currency) }
+                    TextButton(
+                        { select("delete/" + it.id) }
+                    ) { Text(it.name + " · " + it.amount + " " + book.currency) }
                 }
             } else {
                 Text(loan.name + " · " + loan.amount + " " + book.currency)
-                Caption(when {
+                Caption(
+                    when {
                     debt?.group != null -> panel.t("Linked to a closed bill.", "مرتبط بفاتورة مغلقة.")
                     linked -> panel.t("Linked to an original Ivy transaction.", "مرتبط بمعاملة آيفي أصلية.")
                     !allowed -> panel.t("Reverse its payments before deleting.", "اعكس دفعات هذا الدين قبل حذفه.")
                     else -> panel.t("Wallet transactions will be kept.", "ستبقى المعاملات في المحفظة.")
-                })
+                }
+                )
             }
         }
     }

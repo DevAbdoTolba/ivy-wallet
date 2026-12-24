@@ -230,52 +230,56 @@ fun AmountInput(
 ) {
     var firstInput by remember { mutableStateOf(true) }
 
-    AmountKeyboard(
-        horizontalPadding = 40.dp,
-        forCalculator = false,
-        onNumberPressed = {
-            if (firstInput) {
-                setAmount(it)
-                firstInput = false
-            } else {
-                val formattedAmount = formatInputAmount(
-                    currency = currency,
-                    amount = amount,
-                    newSymbol = it,
-                    decimalCountMax = decimalCountMax
-                )
-                if (formattedAmount != null) {
-                    setAmount(formattedAmount)
-                }
-            }
-        },
-        onDecimalPoint = {
-            if (firstInput) {
-                setAmount("0${localDecimalSeparator()}")
-                firstInput = false
-            } else {
-                val newlyEnteredString = if (amount.isEmpty()) {
-                    "0${localDecimalSeparator()}"
+    androidx.compose.runtime.CompositionLocalProvider(
+        androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr
+    ) {
+        AmountKeyboard(
+            horizontalPadding = 40.dp,
+            forCalculator = false,
+            onNumberPressed = {
+                if (firstInput) {
+                    setAmount(it)
+                    firstInput = false
                 } else {
-                    "$amount${localDecimalSeparator()}"
+                    val formattedAmount = formatInputAmount(
+                        currency = currency,
+                        amount = amount,
+                        newSymbol = it,
+                        decimalCountMax = decimalCountMax
+                    )
+                    if (formattedAmount != null) {
+                        setAmount(formattedAmount)
+                    }
                 }
-                if (newlyEnteredString.amountToDoubleOrNull() != null) {
-                    setAmount(newlyEnteredString)
+            },
+            onDecimalPoint = {
+                if (firstInput) {
+                    setAmount("0${localDecimalSeparator()}")
+                    firstInput = false
+                } else {
+                    val newlyEnteredString = if (amount.isEmpty()) {
+                        "0${localDecimalSeparator()}"
+                    } else {
+                        "$amount${localDecimalSeparator()}"
+                    }
+                    if (newlyEnteredString.amountToDoubleOrNull() != null) {
+                        setAmount(newlyEnteredString)
+                    }
+                }
+            },
+            onBackspace = {
+                if (firstInput) {
+                    setAmount("")
+                    firstInput = false
+                } else {
+                    if (amount.isNotEmpty()) {
+                        val formattedNumber = formatNumber(amount.dropLast(1))
+                        setAmount(formattedNumber ?: "")
+                    }
                 }
             }
-        },
-        onBackspace = {
-            if (firstInput) {
-                setAmount("")
-                firstInput = false
-            } else {
-                if (amount.isNotEmpty()) {
-                    val formattedNumber = formatNumber(amount.dropLast(1))
-                    setAmount(formattedNumber ?: "")
-                }
-            }
-        }
-    )
+        )
+    }
 }
 
 private fun formatNumber(number: String): String? {

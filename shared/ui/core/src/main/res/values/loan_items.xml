@@ -1,0 +1,8 @@
+<resources>
+    <string name="loan_person_label">Person’s name</string>
+    <string name="loan_options_label">Options</string>
+    <string name="loan_pending_label">Pending</string>
+    <string name="loan_completed_label">Completed</string>
+    <string name="loan_borrowed_label">BORROWED</string>
+    <string name="loan_lent_label">LENT</string>
+</resources>

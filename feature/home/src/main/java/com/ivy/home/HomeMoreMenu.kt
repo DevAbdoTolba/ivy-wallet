@@ -407,7 +407,6 @@ private fun QuickAccess(
 ) {
     Column {
         val nav = navigation()
-        val openPeople = com.ivy.ui.LocalOpenPeople.current
 
         Text(
             modifier = Modifier.padding(start = 24.dp),
@@ -549,7 +548,7 @@ private fun QuickAccess(
                 icon = R.drawable.home_more_menu_loans,
                 label = stringResource(R.string.loans),
             ) {
-                openPeople?.invoke() ?: nav.navigateTo(LoansScreen)
+                nav.navigateTo(LoansScreen)
             }
 
             Spacer(Modifier.weight(1f))

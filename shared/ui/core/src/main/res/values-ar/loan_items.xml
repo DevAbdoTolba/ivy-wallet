@@ -1,0 +1,8 @@
+<resources>
+    <string name="loan_person_label">اسم الشخص</string>
+    <string name="loan_options_label">خيارات</string>
+    <string name="loan_pending_label">قيد السداد</string>
+    <string name="loan_completed_label">مكتملة</string>
+    <string name="loan_borrowed_label">اقترضت</string>
+    <string name="loan_lent_label">أقرضت</string>
+</resources>

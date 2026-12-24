@@ -45,7 +45,6 @@ import com.ivy.legacy.IvyWalletPreview
 import com.ivy.legacy.datamodel.Account
 import com.ivy.legacy.datamodel.Loan
 import com.ivy.legacy.datamodel.LoanRecord
-import com.ivy.legacy.humanReadableType
 import com.ivy.legacy.ui.component.ItemStatisticToolbar
 import com.ivy.legacy.ui.component.transaction.TypeAmountCurrency
 import com.ivy.legacy.utils.clickableNoIndication
@@ -91,20 +90,27 @@ import java.time.ZoneOffset
 import java.util.UUID
 
 @Composable
-fun BoxWithConstraintsScope.LoanDetailsScreen(screen: LoanDetailsScreen) {
+fun BoxWithConstraintsScope.LoanDetailsScreen(
+    screen: LoanDetailsScreen,
+    extras: (@Composable () -> Unit)? = null
+) {
     val viewModel: LoanDetailsViewModel = viewModel()
     viewModel.screen = screen
     val state = viewModel.uiState()
 
-    UI(
+    LoanDetailsContent(
         state = state,
+        extras = extras,
         onEventHandler = viewModel::onEvent
     )
 }
 
 @Composable
-private fun BoxWithConstraintsScope.UI(
+fun BoxWithConstraintsScope.LoanDetailsContent(
     state: LoanDetailsScreenState,
+    extras: (@Composable () -> Unit)? = null,
+    managed: Boolean = false,
+    initialLoans: List<Loan> = listOfNotNull(state.loan),
     onEventHandler: (LoanDetailsScreenEvent) -> Unit = {}
 ) {
     val itemColor = state.loan?.color?.toComposeColor() ?: Gray
@@ -135,6 +141,7 @@ private fun BoxWithConstraintsScope.UI(
                         loanAmountPaid = state.loanAmountPaid,
                         itemColor = itemColor,
                         selectedLoanAccount = state.selectedLoanAccount,
+                        showAdd = !managed || state.amountPaid < state.loanTotalAmount,
                         onAmountClick = {
                             onEventHandler.invoke(LoanDetailsScreenEvent.OnAmountClick)
                         },
@@ -167,6 +174,7 @@ private fun BoxWithConstraintsScope.UI(
             }
 
             if (state.loan != null) {
+                if (extras != null) item { extras() }
                 loanRecords(
                     loan = state.loan,
                     displayLoanRecords = state.displayLoanRecords,
@@ -178,16 +186,19 @@ private fun BoxWithConstraintsScope.UI(
                         )
                     }
                 )
-                item {
-                    InitialRecordItem(
-                        loan = state.loan,
-                        amount = state.loan.amount,
-                        baseCurrency = state.baseCurrency,
-                    )
+                initialLoans.forEach { original ->
+                    item {
+                        InitialRecordItem(
+                            loan = original,
+                            amount = original.amount,
+                            baseCurrency = state.baseCurrency,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                    }
                 }
             }
 
-            if (state.displayLoanRecords.isEmpty()) {
+            if (!managed && state.displayLoanRecords.isEmpty()) {
                 item {
                     NoLoanRecordsEmptyState()
                     Spacer(Modifier.height(96.dp))
@@ -272,6 +283,7 @@ private fun Header(
     onDeleteLoan: () -> Unit,
     loanAmountPaid: Double = 0.0,
     selectedLoanAccount: Account? = null,
+    showAdd: Boolean = true,
     onAddRecord: () -> Unit
 ) {
     val contrastColor = findContrastTextColor(itemColor)
@@ -320,6 +332,7 @@ private fun Header(
             loanAmountPaid = loanAmountPaid,
             loanTotalAmount = loanTotalAmount,
             selectedLoanAccount = selectedLoanAccount,
+            showAdd = showAdd,
             onAddRecord = onAddRecord
         )
 
@@ -366,7 +379,7 @@ private fun LoanItem(
                 Spacer(Modifier.width(8.dp))
 
                 Text(
-                    text = loan.humanReadableType(),
+                    text = stringResource(if (loan.type == LoanType.BORROW) R.string.loan_borrowed_label else R.string.loan_lent_label),
                     style = UI.typo.c.style(
                         color = loan.color.toComposeColor().dynamicContrast()
                     )
@@ -396,7 +409,7 @@ private fun LoanInfoCard(
     amountPaid: Double,
     loanAmountPaid: Double = 0.0,
     selectedLoanAccount: Account? = null,
-
+    showAdd: Boolean = true,
     onAddRecord: () -> Unit
 ) {
     val backgroundColor = if (isDarkColor(loan.color)) {
@@ -475,7 +488,7 @@ private fun LoanInfoCard(
             style = UI.typo.nB1.style(
                 color = contrastColor,
                 fontWeight = FontWeight.ExtraBold
-            )
+            ).copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr)
         )
         Text(
             modifier = Modifier.padding(horizontal = 24.dp),
@@ -595,7 +608,7 @@ private fun LoanInfoCard(
 
         Spacer(Modifier.height(24.dp))
 
-        IvyButton(
+        if (showAdd) IvyButton(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp)
@@ -893,7 +906,7 @@ private fun NoLoanRecordsEmptyState() {
 @Composable
 private fun Preview_Empty() {
     IvyWalletPreview {
-        UI(
+        LoanDetailsContent(
             LoanDetailsScreenState(
                 baseCurrency = "BGN",
                 loan = Loan(
@@ -927,7 +940,7 @@ private val testDateTime = LocalDateTime.of(2023, 4, 27, 0, 35)
 @Composable
 private fun Preview_Records(theme: Theme = Theme.LIGHT) {
     IvyWalletPreview(theme) {
-        UI(
+        LoanDetailsContent(
             LoanDetailsScreenState(
                 baseCurrency = "BGN",
                 loan = Loan(

@@ -23,7 +23,7 @@ internal fun remaining(
     loan: LoanEntity, records: List<LoanRecordEntity>, code: String
 ): Long = records.filter { it.loanId == loan.id && !it.interest && !it.isDeleted }
     .fold(loan.amount.units(code)) { balance, r ->
-        val amount = r.amount.units(code)
+        val amount = (r.convertedAmount ?: r.amount).units(code)
         Math.addExact(balance, if (r.loanRecordType == LoanRecordType.INCREASE) amount else -amount)
     }
 

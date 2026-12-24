@@ -1,6 +1,5 @@
 package com.ivy.wallet.finance
 
-import androidx.room.withTransaction
 import com.ivy.data.db.entity.LoanEntity
 import com.ivy.data.model.LoanType
 
@@ -54,25 +53,13 @@ internal fun List<OpenItem>.distribute(amount: Long): List<Allocation> {
     return emptyList()
 }
 
-internal suspend fun Ledger.startLoan(
-    person: Person,
-    newPerson: Boolean,
-    wallet: String,
-    currency: String,
-    total: Long,
-    purpose: String,
-    parts: List<Part>,
-    lend: Boolean,
-    advance: Boolean
-) = db.withTransaction {
-    require(total > 0 && currency == code(wallet))
-    if (newPerson) {
-        require(person.name.isNotBlank() && rows.get("person", person.id) == null)
-        require(rows.list("person").none { it.read<Person>().name.trim().equals(person.name, true) })
-        save("person", person.id, person)
+internal fun List<OpenItem>.manualSplit(inputs: Map<String, String>, currency: String): List<Allocation> {
+    val result = mutableListOf<Allocation>()
+    for (item in this) {
+        val value = inputs[item.part.id]?.takeIf { it.isNotBlank() } ?: continue
+        val amount = value.toMinorOrZero(currency)
+        if (amount !in 1..item.left) return emptyList()
+        result += Allocation(item.loan, item.part.id, amount)
     }
-    val title = purpose.trim().ifEmpty { person.name }
-    val items = parts.ifEmpty { listOf(Part(title, total)) }
-    require(items.map { it.amount }.total() == total)
-    createLoan(person.id, wallet, title, items, lend, advance = advance)
+    return result
 }

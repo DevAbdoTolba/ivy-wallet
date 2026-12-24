@@ -42,7 +42,8 @@ internal data class Part(val title: String, val amount: Long, val id: String = i
 @Serializable
 internal data class Debt(
     val person: String, val currency: String, val parts: List<Part>,
-    val group: String? = null
+    val group: String? = null,
+    val itemized: Boolean = false
 )
 
 @Serializable
@@ -131,3 +132,6 @@ internal data class Bill(
         return transfers
     }
 }
+
+internal fun String.toMinorOrZero(currency: String): Long =
+    runCatching { removeSuffix(".").minor(currency) }.getOrDefault(0L)

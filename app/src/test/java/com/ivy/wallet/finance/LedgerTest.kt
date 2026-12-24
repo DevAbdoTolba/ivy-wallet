@@ -3,6 +3,12 @@ package com.ivy.wallet.finance
 import android.app.Application
 import androidx.room.Room
 import com.ivy.base.legacy.Theme
+import androidx.compose.ui.graphics.Color
+import com.ivy.data.db.entity.LoanRecordEntity
+import com.ivy.legacy.datamodel.temp.toLegacyDomain
+import com.ivy.wallet.domain.deprecated.logic.model.CreateLoanData
+import java.time.LocalDateTime
+import java.time.Instant
 import com.ivy.data.db.IvyRoomDatabase
 import com.ivy.data.db.entity.AccountEntity
 import com.ivy.data.db.entity.SettingsEntity
@@ -91,21 +97,75 @@ class LedgerTest {
         assertEquals(3, db.transactionDao.findAll().size)
     }
 
+    private suspend fun newLoan(name: String, amount: Double, account: String = wallet) = CreateLoanData(
+        name = name, amount = amount, type = LoanType.BORROW, color = Color.Blue, icon = null,
+        account = requireNotNull(db.accountDao.findById(account.uuid())).toLegacyDomain(),
+        note = null, dateTime = LocalDateTime.now()
+    )
+
+    private suspend fun cards(): List<LoanBook> {
+        val rows = ledger.rows.all()
+        return loanBooks(db.loanDao.findAll(), db.loanRecordDao.findAll(), rows.of("debt"), rows.of("person")) { "EGP" }
+    }
+
     @Test fun optionalPurposeAndPersonAreSavedAtomically() = runBlocking {
-        val person = Person("Mona")
-        val amount = "٩٠٠٫٥٠".minor("EGP")
-        suspend fun create(items: List<Part>) = ledger.startLoan(
-            person, true, wallet, "EGP", amount, "", items, lend = false, advance = false
-        )
-        assertTrue(runCatching { create(listOf(Part("Food", 500))) }.isFailure)
-        assertNull(ledger.load<Person>("person", person.id))
-        val key = create(emptyList())
-        assertEquals(person, ledger.load<Person>("person", person.id))
+        val loan = newLoan("Mona", 900.50)
+        assertTrue(runCatching { ledger.addFromIvy(loan.copy(amount = 0.001)) }.isFailure)
+        assertEquals(listOf(who), ledger.rows.list("person").map { it.read<Person>() })
+        val key = ledger.addFromIvy(loan).toString()
+        val debt = requireNotNull(ledger.load<Debt>("debt", key))
+        assertEquals("Mona", ledger.load<Person>("person", debt.person)?.name)
         assertEquals("Mona", db.loanDao.findAll().single().name)
-        assertEquals(amount, ledger.load<Debt>("debt", key)?.parts?.single()?.amount)
+        assertEquals("٩٠٠٫٥٠".minor("EGP"), debt.parts.single().amount)
         assertEquals(0L, ledger.balance(wallet, Long.MAX_VALUE))
-        assertTrue(runCatching { create(emptyList()) }.isFailure)
-        assertEquals(1, db.loanDao.findAll().size)
+    }
+
+    @Test fun olderOverpaymentsCannotOffsetAnotherLoanCurrencyOrDirection() = runBlocking {
+        val loan = newLoan("  Mona  ", 400.0)
+        val first = ledger.addFromIvy(loan)
+        db.writeLoanRecordDao.save(LoanRecordEntity(first, 1500.0, dateTime = Instant.now()))
+        ledger.addFromIvy(loan.copy(name = "mona", amount = 30.0))
+        ledger.addFromIvy(loan.copy(type = LoanType.LEND))
+        db.writeAccountDao.save(AccountEntity("Euro", "EUR", 0, id = other.uuid()))
+        ledger.addFromIvy(newLoan("Mona", 10.0, other))
+        val list = cards()
+        assertEquals(3, list.size)
+        assertEquals(1, list.map { it.key.person }.distinct().size)
+        assertEquals(3000L, list.single { it.loans.size == 2 }.left)
+        assertEquals(setOf("30.00 EGP", "10.00 EUR"), list.outstanding(LoanType.BORROW).split(" · ").toSet())
+        assertEquals("400.00 EGP", list.outstanding(LoanType.LEND))
+    }
+
+    @Test fun splitPreservesTheLoanAndCannotEraseMoneyAlreadyPaid() = runBlocking {
+        val key = ledger.addFromIvy(newLoan("مازن", 400.0).copy(createLoanTransaction = true)).toString()
+        suspend fun current() = requireNotNull(ledger.load<Debt>("debt", key))
+        val before = current()
+        val rice = Part("رز", 15000)
+        val sandwich = Part("سندوتش", 25000)
+        assertTrue(runCatching { ledger.saveItems(key, before, listOf(sandwich)) }.isFailure)
+        ledger.saveItems(key, before, listOf(rice, sandwich))
+        assertTrue(runCatching { ledger.saveItems(key, before, before.parts) }.isFailure)
+        ledger.pay(wallet, before.person, listOf(Allocation(key, rice.id, 15000)))
+        assertEquals(0.375, cards().single().display().percentPaid, 0.0001)
+        assertEquals(25000L, ledger.balance(wallet, Long.MAX_VALUE))
+        val saved = current()
+        assertTrue(saved.itemized)
+        assertTrue(runCatching { ledger.saveItems(key, saved, before.parts) }.isFailure)
+        assertTrue(runCatching { ledger.deleteUnpaidLoan(key, saved) }.isFailure)
+        assertEquals(saved, current())
+        assertEquals(25000L, cards().single().left)
+    }
+
+    @Test fun deletingOneUnpaidLoanKeepsWalletAndOtherLoans() = runBlocking {
+        val loan = newLoan("Salma", 80.0)
+        val first = ledger.addFromIvy(loan.copy(createLoanTransaction = true))
+        ledger.addFromIvy(loan)
+        val key = first.toString()
+        ledger.deleteUnpaidLoan(key, requireNotNull(ledger.load<Debt>("debt", key)))
+        assertEquals(8000L, ledger.balance(wallet, Long.MAX_VALUE))
+        assertTrue(ledger.rows.list("used").isEmpty())
+        assertEquals(8000L, cards().single().left)
+        assertNull(ledger.load<Debt>("debt", key))
     }
 
     @Test fun simplePaymentsRespectOrderCurrencyAndDirection() = runBlocking {

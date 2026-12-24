@@ -65,8 +65,9 @@ internal fun Panel.ReceiptScreen(tx: String) {
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { if (it) attach(cameraUri()) }
     source?.let { Section(txText(it)) }
     val linked = rows.firstOrNull { it.kind == "used" && it.id == tx }?.read<String>()
-    (debts[linked]?.person ?: linked?.takeIf { it in people })?.let { who ->
-        Action(title("person") + " · " + person(who)) { go("person/" + who) }
+    val loan = linked?.takeIf { it in debts } ?: payments[tx]?.allocations?.firstOrNull()?.loan
+    if (loan != null) debts[loan]?.let { debt ->
+        Action(t("Loan", "الدين") + " · " + person(debt.person)) { openLoan(loan.uuid()) }
     }
     if (rows.any { it.kind == "adjustment" && it.id == tx }) {
         Action(t("Review balance adjustment", "مراجعة تسوية الرصيد")) { go("sms") }

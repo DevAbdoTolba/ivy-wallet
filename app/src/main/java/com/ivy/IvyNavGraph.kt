@@ -14,8 +14,8 @@ import com.ivy.exchangerates.ExchangeRatesScreen
 import com.ivy.features.FeaturesScreenImpl
 import com.ivy.importdata.csv.CSVScreen
 import com.ivy.importdata.csvimport.ImportCSVScreen
-import com.ivy.loans.loan.LoansScreen
-import com.ivy.loans.loandetails.LoanDetailsScreen
+import com.ivy.wallet.finance.WalletLoans
+import com.ivy.wallet.finance.WalletLoanDetails
 import com.ivy.main.MainScreen
 import com.ivy.navigation.AttributionsScreen
 import com.ivy.navigation.BalanceScreen
@@ -70,7 +70,7 @@ fun BoxWithConstraintsScope.IvyNavGraph(screen: Screen?) {
         is EditTransactionScreen -> {
             val id = screen.initialTransactionId
             if (id == null) EditTransactionScreen(screen = screen)
-            else com.ivy.wallet.finance.LinkedEntry("transaction", id.toString()) {
+            else com.ivy.wallet.finance.LinkedEntry(id.toString()) {
                 EditTransactionScreen(screen = screen)
             }
         }
@@ -84,10 +84,8 @@ fun BoxWithConstraintsScope.IvyNavGraph(screen: Screen?) {
         is ImportScreen -> ImportCSVScreen(screen = screen)
         is ReportScreen -> ReportScreen(screen = screen)
         is BudgetScreen -> BudgetScreen(screen = screen)
-        is LoansScreen -> LoansScreen(screen = screen)
-        is LoanDetailsScreen -> com.ivy.wallet.finance.LinkedEntry("loan", screen.loanId.toString()) {
-            LoanDetailsScreen(screen = screen)
-        }
+        is LoansScreen -> WalletLoans()
+        is LoanDetailsScreen -> WalletLoanDetails(screen)
         is SearchScreen -> SearchScreen(screen = screen)
         is CSVScreen -> CSVScreen(screen = screen)
         FeaturesScreen -> FeaturesScreenImpl()

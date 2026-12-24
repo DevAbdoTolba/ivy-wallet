@@ -28,12 +28,13 @@ import androidx.compose.ui.unit.LayoutDirection
 import com.ivy.design.l0_system.UI
 import com.ivy.design.l0_system.style
 import com.ivy.wallet.ui.theme.components.IvyToolbar
-import com.ivy.ui.R
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.room.InvalidationTracker
+import androidx.room.withTransaction
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import com.ivy.data.db.FinanceRow
 import com.ivy.data.db.entity.*
-import com.ivy.ui.LocalFinanceLink
 import com.ivy.wallet.IvyAndroidApp
 import java.text.DateFormat
 import java.util.Date
@@ -42,7 +43,7 @@ internal fun dateText(millis: Long) = DateFormat.getDateTimeInstance(DateFormat.
 
 internal class Panel(
     val app: IvyAndroidApp, val ar: Boolean, val scope: CoroutineScope,
-    val go: (String) -> Unit, val back: () -> Unit, val clearLoanSearch: () -> Unit
+    val go: (String) -> Unit, val back: () -> Unit, val openLoan: (java.util.UUID) -> Unit
 ) {
     val ledger = app.ledger
     val db = ledger.db
@@ -98,24 +99,35 @@ internal class Panel(
         }
     }
 
-    suspend fun refresh() {
-        base = db.settingsDao.findFirstOrNull()?.currency.orEmpty()
-        accounts = db.accountDao.findAll()
-        loans = db.loanDao.findAll()
-        records = db.loanRecordDao.findAll()
-        txs = withContext(Dispatchers.Default) { db.transactionDao.findAll().filter { it.dateTime != null } }
-        val next = db.finance.all()
-        if (rows != next) {
-            notices = withContext(Dispatchers.Default) { next.of<Notice>("sms").values.sortedByDescending { it.at } }
-            rows = next
+    private val refreshLock = Mutex()
+
+    // Publish loans, allocations and wallet movements together, even if a write triggers two refreshes.
+    suspend fun refresh() = refreshLock.withLock {
+        val publish = db.withTransaction {
+            val currency = db.settingsDao.findFirstOrNull()?.currency.orEmpty()
+            val wallets = db.accountDao.findAll()
+            val currentLoans = db.loanDao.findAll()
+            val history = db.loanRecordDao.findAll()
+            val transactions = db.transactionDao.findAll().filter { it.dateTime != null }
+            val next = db.finance.all()
+            val messages = if (rows == next) notices else next.of<Notice>("sms").values.sortedByDescending { it.at }
+            val apply: () -> Unit = {
+                base = currency
+                accounts = wallets
+                loans = currentLoans
+                records = history
+                txs = transactions
+                notices = messages
+                rows = next
+                ready = true
+            }
+            apply
         }
-        ready = true
+        publish()
     }
 
     fun title(section: String): String = when (section) {
         "receipt" -> t("Photos & receipt", "الصور والفاتورة")
-        "people" -> t("Loans", "الديون")
-        "person" -> t("Account statement", "كشف حساب الشخص")
         "bill", "groups" -> t("Group bills", "الفواتير الجماعية")
         "sms" -> t("SMS", "الرسائل")
         "sender" -> t("Link a sender", "ربط مرسل")
@@ -124,8 +136,6 @@ internal class Panel(
         "vendor" -> t("Sender settings", "إعدادات المرسل")
         "teach" -> t("Review message", "مراجعة الرسالة")
         "backup" -> t("Local backups", "النسخ الاحتياطية المحلية")
-        "pay" -> t("Payment", "دفعة")
-        "loan" -> t("New loan", "دين جديد")
         else -> t("Wallet tools", "أدوات المحفظة")
     }
 }
@@ -146,22 +156,19 @@ internal fun FinanceHost(app: IvyAndroidApp, unlocked: Boolean, content: @Compos
         focus.clearFocus()
         stack.lastOrNull()?.let { holder.removeState(it) }
         stack = ArrayList(stack.dropLast(1))
-    }, {
-        if (stack.getOrNull(stack.lastIndex - 1) == "people") holder.removeState("people")
+    }, { id ->
+        focus.clearFocus()
+        stack.forEach { holder.removeState(it) }
+        stack = arrayListOf()
+        app.nav.navigateTo(com.ivy.navigation.LoanDetailsScreen(id))
     }) }
     val route = stack.lastOrNull().orEmpty()
     val recovery = app.vault.prefs
     var welcome by rememberSaveable { mutableStateOf(!recovery.getBoolean("asked", false)
         && !app.legacyPrefs.getBoolean("onboarding_completed", false)) }
-    val link: @Composable (String, String?) -> Unit = { target, tx ->
-        Row(Modifier.padding(horizontal = 16.dp)) {
-            OptionRow(if (target == "receipt") R.drawable.ic_add_attachment else R.drawable.home_more_menu_loans,
-                p.title(target)) { p.go(if (tx == null) target else "$target/$tx") }
-        }
-    }
     var revision by remember { mutableLongStateOf(0) }
     DisposableEffect(app) {
-        val updates = object : InvalidationTracker.Observer("transactions", "loans", "loan_records") {
+        val updates = object : InvalidationTracker.Observer("transactions", "loans", "loan_records", "finance") {
             override fun onInvalidated(tables: Set<String>) {
                 scope.launch { revision++ }
             }
@@ -169,8 +176,8 @@ internal fun FinanceHost(app: IvyAndroidApp, unlocked: Boolean, content: @Compos
         p.db.invalidationTracker.addObserver(updates)
         onDispose { p.db.invalidationTracker.removeObserver(updates) }
     }
-    CompositionLocalProvider(LocalFinanceLink provides link, com.ivy.ui.LocalLedgerRevision provides revision,
-        com.ivy.ui.LocalOpenPeople provides { p.go("people") },
+    CompositionLocalProvider(com.ivy.ui.LocalLedgerRevision provides revision,
+        LocalLoanPanel provides p,
         com.ivy.ui.LocalOpenFinance provides p.go,
         com.ivy.ui.LocalWalletSms provides { wallet, tint, small -> p.WalletSms(wallet, tint, small) }) {
         content()
@@ -244,10 +251,6 @@ private fun WalletPage(
                     Text(
                         text = when (section) {
                             "vendor" -> Uri.decode(key)
-                            "person" -> p.people[key]?.name ?: p.title(section)
-                            "loan" -> if (p.ready) p.loanHeading(key) else p.title(section)
-                            "pay" -> p.paymentLabel(key.substringAfter("/").substringBefore("/") == "LEND") +
-                                " · " + p.people[key.substringBefore("/")]?.name.orEmpty()
                             else -> p.title(section)
                         },
                         modifier = Modifier.weight(1f),
@@ -281,10 +284,6 @@ private fun WalletPage(
                                     "history" -> HistoryScreen(id)
                                     "paste" -> PasteScreen(id)
                                     "teach" -> TeachScreen(id)
-                                    "people" -> PeopleScreen()
-                                    "person" -> PersonScreen(id)
-                                    "loan" -> LoanScreen(id)
-                                    "pay" -> PayScreen(id)
                                     "groups" -> GroupsScreen(id)
                                     "bill" -> BillScreen(id)
                                     "receipt" -> ReceiptScreen(id)
@@ -301,13 +300,12 @@ private fun WalletPage(
 
 /** Linked amounts must be edited through the allocation or bill, never as a detached transaction. */
 @Composable
-internal fun LinkedEntry(kind: String, id: String, legacy: @Composable () -> Unit) {
+internal fun LinkedEntry(id: String, legacy: @Composable () -> Unit) {
     val app = androidx.compose.ui.platform.LocalContext.current.applicationContext as IvyAndroidApp
     val revision = com.ivy.ui.LocalLedgerRevision.current
-    var target by remember(kind, id) { mutableStateOf<String?>(null) }
-    LaunchedEffect(kind, id, revision) {
-        target = if (kind == "loan") app.ledger.load<Debt>("debt", id)?.person.orEmpty()
-        else app.ledger.load<String>("used", id).orEmpty()
+    var target by remember(id) { mutableStateOf<String?>(null) }
+    LaunchedEffect(id, revision) {
+        target = app.ledger.load<String>("used", id).orEmpty()
     }
     when (target) {
         null -> LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -317,7 +315,7 @@ internal fun LinkedEntry(kind: String, id: String, legacy: @Composable () -> Uni
             LaunchedEffect(target, id) {
                 if (open != null) {
                     app.nav.back()
-                    open(if (kind == "loan") "person/$target" else "receipt/$id")
+                    open("receipt/$id")
                 }
             }
         }

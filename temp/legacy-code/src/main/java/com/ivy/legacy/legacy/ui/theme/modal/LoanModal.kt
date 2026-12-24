@@ -1,5 +1,9 @@
 package com.ivy.wallet.ui.theme.modal
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -97,21 +101,24 @@ fun BoxWithConstraintsScope.LoanModal(
     accounts: List<Account> = emptyList(),
     onCreateAccount: (CreateAccountData) -> Unit = {},
     onPerformCalculations: () -> Unit = {},
+    personNames: List<String>? = null,
     dismiss: () -> Unit,
 ) {
     val loan = modal?.loan
+    val byPerson = personNames != null && loan == null
+    var options by rememberSaveable(modal?.id) { mutableStateOf(false) }
     val timeConverter = LocalTimeConverter.current
 
-    var nameTextFieldValue by remember(modal) {
+    var nameTextFieldValue by rememberSaveable(modal?.id, stateSaver = TextFieldValue.Saver) {
         mutableStateOf(selectEndTextFieldValue(loan?.name))
     }
     var dateTime = modal?.loan?.dateTime ?: with(timeConverter) {
         dateTime.toLocalDateTime()
     }
-    var type by remember(modal) {
+    var type by rememberSaveable(modal?.id) {
         mutableStateOf(modal?.loan?.type ?: LoanType.BORROW)
     }
-    var amount by remember(modal) {
+    var amount by rememberSaveable(modal?.id) {
         mutableStateOf(modal?.loan?.amount ?: 0.0)
     }
     var color by remember(modal) {
@@ -120,7 +127,7 @@ fun BoxWithConstraintsScope.LoanModal(
     var icon by remember(modal) {
         mutableStateOf(loan?.icon)
     }
-    var noteTextFieldValue by remember(modal) {
+    var noteTextFieldValue by rememberSaveable(modal?.id, stateSaver = TextFieldValue.Saver) {
         mutableStateOf(selectEndTextFieldValue(loan?.note))
     }
     var currencyCode by remember(modal) {
@@ -131,7 +138,7 @@ fun BoxWithConstraintsScope.LoanModal(
         mutableStateOf(modal?.selectedAccount)
     }
 
-    var createLoanTrans by remember(modal) {
+    var createLoanTrans by rememberSaveable(modal?.id) {
         mutableStateOf(modal?.createLoanTransaction ?: false)
     }
 
@@ -197,7 +204,7 @@ fun BoxWithConstraintsScope.LoanModal(
         Spacer(Modifier.height(24.dp))
 
         IconNameRow(
-            hint = stringResource(R.string.loan_name),
+            hint = stringResource(if (byPerson) R.string.loan_person_label else R.string.loan_name),
             defaultIcon = R.drawable.ic_custom_loan_m,
             color = color,
             icon = icon,
@@ -213,13 +220,22 @@ fun BoxWithConstraintsScope.LoanModal(
 
         Spacer(Modifier.height(24.dp))
 
-        DateTimeRow(
-            dateTime = dateTime,
-            onEditDate = onSetDate,
-            onEditTime = onSetTime
-        )
-
-        Spacer(Modifier.height(24.dp))
+        if (byPerson) {
+            val query = nameTextFieldValue.text.trim()
+            val names = personNames.orEmpty().filter {
+                it.contains(query, ignoreCase = true) && !it.equals(query, ignoreCase = true)
+            }
+            if (names.isNotEmpty()) {
+                LazyRow(Modifier.fillMaxWidth().padding(horizontal = 24.dp)) {
+                    items(names.size) { index ->
+                        TextButton(onClick = {
+                            nameTextFieldValue = selectEndTextFieldValue(names[index])
+                        }) { Text(names[index], style = UI.typo.b2.style(color = UI.colors.pureInverse)) }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+            }
+        }
 
         LoanTypePicker(
             type = type,
@@ -227,46 +243,6 @@ fun BoxWithConstraintsScope.LoanModal(
         )
 
         Spacer(Modifier.height(24.dp))
-
-        IvyColorPicker(
-            selectedColor = color,
-            onColorSelected = { color = it }
-        )
-
-        Spacer(modifier = Modifier.height(24.dp))
-
-        Text(
-            modifier = Modifier.padding(horizontal = 32.dp),
-            text = stringResource(R.string.note),
-            style = UI.typo.b2.style(
-                color = UI.colors.pureInverse,
-                fontWeight = FontWeight.ExtraBold
-            )
-        )
-
-        Spacer(modifier = Modifier.height(24.dp))
-
-        ModalNameInput(
-            hint = stringResource(R.string.description_text_field_hint),
-            autoFocusKeyboard = false,
-            textFieldValue = noteTextFieldValue,
-            setTextFieldValue = {
-                noteTextFieldValue = it
-            }
-        )
-
-        Spacer(modifier = Modifier.height(24.dp))
-
-        Text(
-            modifier = Modifier.padding(horizontal = 32.dp),
-            text = stringResource(R.string.associated_account),
-            style = UI.typo.b2.style(
-                color = UI.colors.pureInverse,
-                fontWeight = FontWeight.ExtraBold
-            )
-        )
-
-        Spacer(Modifier.height(16.dp))
 
         AccountsRow(
             accounts = accounts,
@@ -287,17 +263,70 @@ fun BoxWithConstraintsScope.LoanModal(
 
         Spacer(Modifier.height(16.dp))
 
-        IvyCheckboxWithText(
-            modifier = Modifier
-                .padding(start = 16.dp)
-                .align(Alignment.Start),
-            text = stringResource(R.string.create_main_transaction),
-            checked = createLoanTrans
-        ) {
-            createLoanTrans = it
+        if (byPerson) {
+            TextButton(
+                modifier = Modifier.padding(horizontal = 24.dp),
+                onClick = { options = !options }
+            ) {
+                Text(
+                    stringResource(R.string.loan_options_label),
+                    style = UI.typo.b2.style(color = UI.colors.pureInverse, fontWeight = FontWeight.Bold)
+                )
+            }
         }
+        AnimatedVisibility(!byPerson || options) {
+            Column {
+                DateTimeRow(
+                    dateTime = dateTime,
+                    onEditDate = onSetDate,
+                    onEditTime = onSetTime
+                )
 
-        Spacer(modifier = Modifier.height(24.dp))
+                Spacer(Modifier.height(24.dp))
+
+                IvyColorPicker(
+                    selectedColor = color,
+                    onColorSelected = { color = it }
+                )
+
+                Spacer(modifier = Modifier.height(24.dp))
+
+                Text(
+                    modifier = Modifier.padding(horizontal = 32.dp),
+                    text = stringResource(R.string.note),
+                    style = UI.typo.b2.style(
+                        color = UI.colors.pureInverse,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                )
+
+                Spacer(modifier = Modifier.height(24.dp))
+
+                ModalNameInput(
+                    hint = stringResource(R.string.description_text_field_hint),
+                    autoFocusKeyboard = false,
+                    textFieldValue = noteTextFieldValue,
+                    setTextFieldValue = {
+                        noteTextFieldValue = it
+                    }
+                )
+
+                Spacer(modifier = Modifier.height(24.dp))
+
+                IvyCheckboxWithText(
+                    modifier = Modifier
+                        .padding(start = 16.dp)
+                        .align(Alignment.Start),
+                    text = stringResource(R.string.create_main_transaction),
+                    checked = createLoanTrans
+                ) {
+                    createLoanTrans = it
+                }
+
+                Spacer(modifier = Modifier.height(24.dp))
+
+            }
+        }
 
         ModalAmountSection(
             label = stringResource(R.string.enter_loan_amount_uppercase),
@@ -384,13 +413,13 @@ fun BoxWithConstraintsScope.LoanModal(
 
 @Composable
 @Suppress("ParameterNaming")
-private fun AccountsRow(
-    modifier: Modifier = Modifier,
+fun AccountsRow(
     accounts: List<Account>,
     selectedAccount: Account?,
-    childrenTestTag: String? = null,
     onSelectedAccountChanged: (Account) -> Unit,
-    onAddNewAccount: () -> Unit
+    modifier: Modifier = Modifier,
+    childrenTestTag: String? = null,
+    onAddNewAccount: (() -> Unit)? = null
 ) {
     val lazyState = rememberLazyListState()
 
@@ -428,10 +457,8 @@ private fun AccountsRow(
             }
         }
 
-        item {
-            AddAccount {
-                onAddNewAccount()
-            }
+        if (onAddNewAccount != null) {
+            item { AddAccount(onAddNewAccount) }
         }
 
         item {

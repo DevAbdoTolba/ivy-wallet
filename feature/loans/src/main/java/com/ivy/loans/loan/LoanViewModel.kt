@@ -85,6 +85,22 @@ class LoanViewModel @Inject constructor(
             start()
         }
 
+        return screenState()
+    }
+
+    /** Grouped cards already include payments. Avoid loading every loan record a second time. */
+    @Composable
+    fun editorState(): LoanScreenState {
+        LaunchedEffect(Unit) {
+            defaultCurrencyCode = settingsDao.findFirst().currency
+            baseCurrencyCode = defaultCurrencyCode
+            initialiseAccounts()
+        }
+        return screenState()
+    }
+
+    @Composable
+    private fun screenState(): LoanScreenState {
         return LoanScreenState(
             baseCurrency = getBaseCurrencyCode(),
             accounts = getAccounts(),
@@ -147,6 +163,7 @@ class LoanViewModel @Inject constructor(
             }
 
             is LoanScreenEvent.OnAddLoan -> {
+                dateTime = timeProvider.utcNow()
                 loanModalData = LoanModalData(
                     loan = null,
                     baseCurrency = baseCurrencyCode,
@@ -377,7 +394,7 @@ class LoanViewModel @Inject constructor(
             }
 
         lastSelectedId?.let { uuid ->
-            return accounts.find { it.id == uuid }
+            return accounts.find { it.id == uuid } ?: accounts.firstOrNull()
         } ?: run {
             return if (accounts.isNotEmpty()) accounts[0] else null
         }

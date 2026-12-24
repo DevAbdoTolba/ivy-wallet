@@ -22,11 +22,24 @@ fun String.amountToDouble(): Double {
 fun String.normalizeAmount(): String {
     return this.removeGroupingSeparator()
         .normalizeDecimalSeparator()
+        .asciiDigits()
 }
 
 fun String.normalizeExpression(): String {
     return this.removeGroupingSeparator()
         .normalizeDecimalSeparator()
+        .asciiDigits()
+}
+
+// DecimalFormat emits Arabic-Indic digits in Arabic locales. Double parsing expects ASCII.
+private fun String.asciiDigits(): String = buildString(length) {
+    for (symbol in this@asciiDigits) {
+        when (symbol) {
+            '\u061c', '\u200e', '\u200f', '٬' -> continue
+            '٫' -> append('.')
+            else -> append(symbol.digitToIntOrNull()?.digitToChar() ?: symbol)
+        }
+    }
 }
 
 fun String.removeGroupingSeparator(): String {

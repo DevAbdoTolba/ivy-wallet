@@ -34,6 +34,7 @@ import com.ivy.legacy.ivyWalletCtx
 import com.ivy.legacy.utils.navigationBarInset
 import com.ivy.legacy.utils.toDensityPx
 import com.ivy.ui.R
+import androidx.compose.ui.res.stringResource
 import com.ivy.wallet.ui.theme.Blue
 import com.ivy.wallet.ui.theme.GradientPurple
 import com.ivy.wallet.ui.theme.Green
@@ -63,7 +64,7 @@ internal fun BoxWithConstraintsScope.LoanBottomBar(
     ) {
         Tab(
             icon = R.drawable.ic_custom_loan_s,
-            name = "Pending",
+            name = stringResource(R.string.loan_pending_label),
             selected = tab == LoanTab.PENDING,
             selectedColor = Purple
         ) {
@@ -74,7 +75,7 @@ internal fun BoxWithConstraintsScope.LoanBottomBar(
 
         Tab(
             icon = R.drawable.ic_custom_loan_s,
-            name = "Completed",
+            name = stringResource(R.string.loan_completed_label),
             selected = tab == LoanTab.COMPLETED,
             selectedColor = Green
         ) {

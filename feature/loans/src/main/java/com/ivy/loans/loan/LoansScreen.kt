@@ -38,7 +38,6 @@ import com.ivy.design.l0_system.UI
 import com.ivy.design.l0_system.style
 import com.ivy.legacy.IvyWalletPreview
 import com.ivy.legacy.datamodel.Loan
-import com.ivy.legacy.humanReadableType
 import com.ivy.legacy.ivyWalletCtx
 import com.ivy.legacy.utils.getDefaultFIATCurrency
 import com.ivy.legacy.utils.horizontalSwipeListener
@@ -71,15 +70,16 @@ import java.time.LocalDateTime
 fun BoxWithConstraintsScope.LoansScreen(screen: LoansScreen) {
     val viewModel: LoanViewModel = viewModel()
     val state = viewModel.uiState()
-    UI(
+    LoansContent(
         state = state,
         onEventHandler = viewModel::onEvent
     )
 }
 
 @Composable
-private fun BoxWithConstraintsScope.UI(
+fun BoxWithConstraintsScope.LoansContent(
     state: LoanScreenState,
+    personNames: List<String>? = null,
     onEventHandler: (LoanScreenEvent) -> Unit = {}
 ) {
     val nav = navigation()
@@ -109,7 +109,6 @@ private fun BoxWithConstraintsScope.UI(
 
         Spacer(Modifier.height(8.dp))
 
-        com.ivy.ui.FinanceLink("people")
         val scrollState = rememberScrollPositionListState(
             key = "loans_lazy_column",
             initialFirstVisibleItemIndex = ivyWalletCtx()
@@ -192,6 +191,7 @@ private fun BoxWithConstraintsScope.UI(
     if (state.loanModalData != null) {
         LoanModal(
             accounts = state.accounts,
+            personNames = personNames,
             onCreateAccount = {
                 onEventHandler.invoke(LoanScreenEvent.OnCreateAccount(accountData = it))
             },
@@ -342,7 +342,7 @@ private fun LoanHeader(
             Spacer(Modifier.width(8.dp))
 
             Text(
-                text = loan.humanReadableType(),
+                text = stringResource(if (loan.type == LoanType.BORROW) R.string.loan_borrowed_label else R.string.loan_lent_label),
                 style = UI.typo.c.style(
                     color = loan.color.toComposeColor().dynamicContrast()
                 )
@@ -381,7 +381,7 @@ private fun ColumnScope.LoanInfo(
         style = UI.typo.nB2.style(
             fontWeight = FontWeight.Bold,
             textAlign = TextAlign.Center
-        )
+        ).copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr)
     )
 
     Spacer(Modifier.height(12.dp))
@@ -488,7 +488,7 @@ private fun Preview(theme: Theme = Theme.LIGHT) {
         dateTime = Instant.now()
     )
     IvyWalletPreview(theme) {
-        UI(
+        LoansContent(
             state = state
         ) {}
     }

@@ -5,4 +5,5 @@
     <string name="loan_completed_label">Completed</string>
     <string name="loan_borrowed_label">BORROWED</string>
     <string name="loan_lent_label">LENT</string>
+    <string name="loan_purpose_label">What was it for?</string>
 </resources>

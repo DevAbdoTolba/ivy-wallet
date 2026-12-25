@@ -123,6 +123,10 @@ data object SearchScreen : Screen {
         get() = true
 }
 
+data class LoanAccountScreen(val personId: String) : Screen {
+    override val isLegacy: Boolean = true
+}
+
 data class LoanDetailsScreen(
     val loanId: UUID
 ) : Screen {

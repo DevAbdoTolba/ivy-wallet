@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -31,6 +32,7 @@ import com.ivy.design.l0_system.style
 import com.ivy.ui.R
 import com.ivy.wallet.ui.theme.Ivy
 import com.ivy.wallet.ui.theme.components.IvyCheckbox
+import com.ivy.wallet.ui.theme.components.IvyIcon
 import com.ivy.wallet.ui.theme.components.IvyOutlinedButton
 
 @Composable
@@ -45,104 +47,108 @@ internal fun Panel.AssignExisting(loan: LoanEntity) {
 
 @Composable
 internal fun Panel.Checklist(book: LoanBook, select: (String) -> Unit) {
+    val loan = book.first
+    val debt = debts.getValue(loan.id.toString())
     val byPart = remember(payments) { payments.values.flatMap { it.allocations }.groupBy { it.part } }
-    val byRecord = remember(book) { book.records.associateBy { it.id.toString() } }
+    val remaining = debt.unassigned()
+    val free = remaining?.let { it.amount - byPart[it.id].orEmpty().map { a -> a.amount }.total() } ?: 0L
     Column(
-        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        book.loans.forEach { loan ->
-            val id = loan.id.toString()
-            val debt = debts.getValue(id)
-            val split = debt.itemized || debt.parts.size > 1
-            if (book.loans.size > 1 || loan.name != book.name) {
-                val day = loan.dateTime?.toLocalDate()?.toString().orEmpty()
-                Section(loan.name + " · " + day)
+        if (debt.itemized || debt.parts.size > 1) {
+            debt.parts.filterNot { it == remaining }.forEach { item ->
+                key(item.id) { ChecklistItem(book, item, byPart[item.id].orEmpty(), select) }
             }
-            if (split || book.loans.size > 1) {
-                debt.parts.forEach { item ->
-                key(item.id) {
-                    val allocations = byPart[item.id].orEmpty()
-                    val paid = allocations.map { it.amount }.total()
-                    val done = paid == item.amount
-                    var expanded by rememberSaveable { mutableStateOf(false) }
-                    val background by animateColorAsState(
-                        if (done) Ivy.copy(alpha = .16f) else UI.colors.medium,
-                        label = "Paid item"
+        }
+        if (free > 0L) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IvyOutlinedButton(
+                    text = t("Add item", "إضافة بند"),
+                    iconStart = R.drawable.ic_add,
+                    onClick = { select("items") }
+                )
+                if (debt.itemized) Caption(t("Unassigned", "غير موزع") + " · " + free.show(book.currency))
+            }
+        }
+        debt.group?.let { bill ->
+            TextButton({ go("bill/$bill") }) { Text(t("Group details", "تفاصيل المجموعة"), style = UI.typo.b2.style()) }
+        }
+        if (debt.group == null && loan.accountId != null && advanceFor(loan.id) == null) {
+            TextButton({ select("link") }) { Text(t("Link a transaction", "ربط معاملة"), style = UI.typo.b2.style()) }
+        }
+    }
+}
+
+@Composable
+private fun Panel.ChecklistItem(book: LoanBook, item: Part, allocations: List<Allocation>, select: (String) -> Unit) {
+    val paid = allocations.map { it.amount }.total()
+    val done = paid == item.amount
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    val background by animateColorAsState(
+        if (done) Ivy.copy(alpha = .16f) else UI.colors.medium,
+        label = "Paid item"
+    )
+    val treatment = if (done) TextDecoration.LineThrough else TextDecoration.None
+    fun open() {
+        if (done) expanded = !expanded else select("pay/" + item.id)
+    }
+    Column(
+        Modifier.fillMaxWidth().clip(UI.shapes.r4).background(background)
+            .clickable { open() }.animateContentSize().padding(vertical = 8.dp, horizontal = 6.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IvyCheckbox(checked = done) { open() }
+            Column(Modifier.weight(1f)) {
+                Text(
+                    item.title,
+                    textDecoration = treatment,
+                    style = UI.typo.b1.style(fontWeight = FontWeight.ExtraBold)
+                )
+                val amount = if (paid > 0 && !done) paid.show(book.currency) + " / " else ""
+                Text(
+                    amount + item.amount.show(book.currency) + " " + book.currency,
+                    textDecoration = treatment,
+                    style = UI.typo.b2.style().copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr)
+                )
+            }
+            if (allocations.isNotEmpty()) {
+                TextButton({ expanded = !expanded }) {
+                    val count = allocations.size
+                    val label = if (count == 1) {
+                        t(
+                            "1 payment",
+                            "دفعة واحدة"
+                        )
+                    } else {
+                        t("$count payments", "الدفعات · $count")
+                    }
+                    Text(
+                        label + if (expanded) " ▴" else " ▾",
+                        style = UI.typo.c.style(color = UI.colors.pureInverse.copy(alpha = .72f))
                     )
-                    val treatment = if (done) TextDecoration.LineThrough else TextDecoration.None
-                    fun open() {
-                        if (done) expanded = !expanded else select("pay/" + item.id)
-                    }
-                    Column(
-                        Modifier.fillMaxWidth().clip(UI.shapes.r4).background(background)
-                            .clickable { open() }.animateContentSize().padding(vertical = 8.dp, horizontal = 6.dp)
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            IvyCheckbox(checked = done) {
-                                if (done) expanded = !expanded else select("pay/" + item.id)
-                            }
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    item.title,
-                                    textDecoration = treatment,
-                                    style = UI.typo.b1.style(fontWeight = FontWeight.ExtraBold)
-                                )
-                                val amount = if (paid > 0 && !done) paid.show(book.currency) + " / " else ""
-                                Text(
-                                    amount + item.amount.show(book.currency) + " " + book.currency,
-                                    textDecoration = treatment,
-                                    style = UI.typo.b2.style().copy(
-                                        textDirection = androidx.compose.ui.text.style.TextDirection.Ltr
-                                    )
-                                )
-                            }
-                            if (allocations.isNotEmpty()) {
-                                TextButton({ expanded = !expanded }) {
-                                    val count = allocations.size
-                                    val label = if (count == 1) {
-                                        t("1 payment", "دفعة واحدة")
-                                    } else {
-                                        t("$count payments", "الدفعات · $count")
-                                    }
-                                    Text(
-                                        label + if (expanded) " ▴" else " ▾",
-                                        style = UI.typo.c.style(color = UI.colors.pureInverse.copy(alpha = .72f))
-                                    )
-                                }
-                            }
-                        }
-                        AnimatedVisibility(expanded) {
-                            Column(Modifier.padding(horizontal = 12.dp)) {
-                                allocations.forEach payment@{ part ->
-                                    val time = byRecord[part.record]?.dateTime?.toEpochMilli() ?: return@payment
-                                    TextButton({ select("record/" + part.record) }) {
-                                        Text(
-                                            dateText(time) + " · " + part.amount.show(book.currency),
-                                            style = UI.typo.b2.style()
-                                        )
-                                    }
-                                }
-                                if (!done) {
-                                    TextButton({ select("pay/" + item.id) }) {
-                                    Text(paymentLabel(book.collect) + " · " + (item.amount - paid).show(book.currency))
-                                }
-                                }
-                            }
-                        }
-                    }
                 }
             }
-            }
-            debt.group?.let { bill ->
-                TextButton({ go("bill/$bill") }) { Text(t("Group details", "تفاصيل المجموعة")) }
-            }
-            if (split || debt.parts.any { part -> byPart[part.id].orEmpty().map { it.amount }.total() < part.amount }) {
-                IvyOutlinedButton(
-                    text = if (split) t("Edit items", "تعديل البنود") else t("Add items", "إضافة بنود"),
-                    iconStart = if (split) R.drawable.ic_edit else R.drawable.ic_plus,
-                    onClick = { select("items/$id") }
+            if (!done) {
+                IvyIcon(
+                    modifier = Modifier.size(44.dp).clip(UI.shapes.rFull)
+                        .clickable { select("items/" + item.id) }.padding(12.dp),
+                    icon = R.drawable.ic_edit,
+                    contentDescription = t("Edit item", "تعديل البند")
                 )
+            }
+        }
+        AnimatedVisibility(expanded) {
+            Column(Modifier.padding(horizontal = 12.dp)) {
+                allocations.forEach { part ->
+                    val time = book.records.find { it.id.toString() == part.record }?.dateTime ?: return@forEach
+                    TextButton({ select("record/" + part.record) }) {
+                        Text(
+                            dateText(time.toEpochMilli()) + " · " + part.amount.show(book.currency),
+                            style = UI.typo.b2.style()
+                        )
+                    }
+                }
             }
         }
     }

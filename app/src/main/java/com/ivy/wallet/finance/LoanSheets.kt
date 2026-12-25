@@ -19,6 +19,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.ivy.design.l0_system.UI
+import com.ivy.design.l0_system.style
 import com.ivy.navigation.navigation
 import com.ivy.ui.R
 import com.ivy.wallet.ui.theme.modal.IvyModal
@@ -43,7 +45,9 @@ internal fun BoxWithConstraintsScope.LoanSheets(
             "pay" -> PaymentSheet(panel, book, id, null, close)
             "amend" -> panel.payments[id]?.let { PaymentSheet(panel, book, "", it, close) }
             "items" -> ItemSheet(panel, book, id, close)
-            "edit" -> EditBookSheet(panel, book, close)
+            "edit", "person" -> EditBookSheet(panel, book, mode == "person", close)
+            "transaction" -> MovementSheet(panel, id, close)
+            "link" -> AdvancePicker(panel, book, close)
             "record" -> RecordSheet(panel, book, id, select)
             "delete" -> DeleteSheet(panel, book, id, select)
         }
@@ -89,6 +93,12 @@ private fun BoxWithConstraintsScope.RecordSheet(panel: Panel, book: LoanBook, id
             }
         }
     ) {
+        if (payment != null && !reverse) {
+            panel.MovementCard(payment.tx) {
+                close()
+                panel.go("receipt/" + payment.tx)
+            }
+        }
         Column(Modifier.padding(horizontal = 26.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (payment != null) {
                 payment.allocations.forEach { allocation ->
@@ -98,19 +108,21 @@ private fun BoxWithConstraintsScope.RecordSheet(panel: Panel, book: LoanBook, id
                 if (reverse) {
                     Caption(
                         if (payment.created) {
-                        panel.t(
-                    "All items in this payment will reopen and its wallet entry will be removed.",
-                    "سيُعكس توزيع الدفعة بالكامل وتُحذف حركتها من المحفظة."
-                )
-                    } else {
-                        panel.t(
-                            "The linked bank transaction stays in your wallet.",
-                            "ستبقى المعاملة البنكية في محفظتك."
-                        )
-                    }
+                            panel.t(
+                                "Reverse the whole payment and remove its wallet entry?",
+                                "هل تريد عكس الدفعة كاملة وحذف حركتها من المحفظة؟"
+                            )
+                        } else {
+                            panel.t(
+                                "The linked bank transaction stays in your wallet.",
+                                "ستبقى المعاملة البنكية في محفظتك."
+                            )
+                        }
                     )
                 } else {
-                    TextButton({ reverse = true }) { Text(panel.t("Reverse payment", "عكس الدفعة")) }
+                    TextButton({ reverse = true }) {
+                        Text(panel.t("Reverse payment", "عكس الدفعة"), style = UI.typo.b2.style())
+                    }
                 }
             } else {
                 Caption(panel.t("Original record · read only", "سجل سابق للعرض فقط"))
@@ -134,8 +146,8 @@ private fun BoxWithConstraintsScope.DeleteSheet(panel: Panel, book: LoanBook, ke
             if (allowed && debt != null) {
                 ModalNegativeButton(panel.t("Delete", "حذف"), R.drawable.ic_delete, !panel.busy) {
                     panel.runTask(done = {
-                        close();
-                    nav.back()
+                        close()
+                        nav.back()
                     }) {
                         panel.ledger.deleteUnpaidLoan(requireNotNull(loan).id.toString(), debt)
                     }

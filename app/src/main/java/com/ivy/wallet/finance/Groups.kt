@@ -108,32 +108,6 @@ internal fun Panel.share(b: Bill) {
 }
 
 @Composable
-internal fun Panel.ItemEditor(currency: String, current: Line?, save: (Line) -> Unit) {
-    var name by rememberSaveable(current?.id) { mutableStateOf(current?.title.orEmpty()) }
-    var price by rememberSaveable(current?.id) { mutableStateOf(current?.price?.show(currency).orEmpty()) }
-    var qty by rememberSaveable(current?.id) { mutableStateOf(current?.quantity?.toString() ?: "1") }
-    var adding by rememberSaveable(current?.id) { mutableStateOf(current != null) }
-    if (!adding) TextButton({ adding = true }) { Text(t("+ Add item", "+ إضافة بند")) }
-    AnimatedVisibility(adding) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Field(t("Item, tax, service or discount", "بند أو ضريبة أو خدمة أو خصم"), name) { name = it }
-            Field(t("Unit price · negative for discount", "سعر الوحدة · سالب للخصم"), price) { price = it }
-            Field(t("Quantity", "الكمية"), qty) { qty = it }
-            val amount = runCatching { price.minor(currency) }.getOrNull()
-            val count = qty.normalized().toIntOrNull() ?: 0
-            Action(
-                if (current == null) t("Add line", "إضافة بند") else t("Update line", "حفظ البند"),
-                enabled = name.isNotBlank() && count > 0 && amount != null &&
-                    runCatching { Math.multiplyExact(amount, count.toLong()) }.isSuccess
-            ) {
-                save(Line(name, requireNotNull(amount), count, current?.owners.orEmpty(), false, current?.id ?: id()))
-                name = ""; price = ""; qty = "1"; adding = false
-            }
-        }
-    }
-}
-
-@Composable
 internal fun Panel.BillScreen(key: String) {
     val b = bills[key] ?: return
     val currency = b.currency
@@ -196,7 +170,7 @@ internal fun Panel.BillScreen(key: String) {
     Section(t("Choose who shares each item", "حدد المشاركين في كل بند"))
     Caption(t("No selection splits a line equally among everyone.", "بدون تحديد يتم تقسيم البند بالتساوي على الجميع."))
     b.items.forEach { line ->
-        Text(line.title + " × " + line.quantity + " · " + line.amount.show(currency))
+        ItemRow(line, currency) { edit = line.id }
         Row(Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState())) {
             b.people.forEach { who ->
                 ListItem(
@@ -209,14 +183,16 @@ internal fun Panel.BillScreen(key: String) {
                     update(b.copy(items = b.items.map { if (it == line) line.copy(owners = owners) else it }))
                 }
             }
-            TextButton({ edit = line.id }) { Text(t("Edit", "تعديل")) }
-            TextButton({ update(b.copy(items = b.items - line)) }) { Text("×") }
         }
     }
-    ItemEditor(currency, b.items.find { it.id == edit }) { line ->
-        update(b.copy(items = if (edit == null) b.items + line else b.items.map { if (it.id == edit) line else it }))
-        edit = null
+    val active = b.items.find { it.id == edit }
+    ItemEditor(currency, active, cancel = { edit = null }) { line, finish ->
+        val items = if (active == null) b.items + line else b.items.map { if (it.id == edit) line else it }
+        runTask(done = finish) { ledger.update(b.copy(items = items)) }
     }
+    if (active != null) TextButton({
+        runTask(done = { edit = null }) { ledger.update(b.copy(items = b.items - active)) }
+    }) { Text(t("Remove", "حذف")) }
     Section(t("Payments and change", "المدفوعات والباقي"))
     b.paid.forEach { p ->
         TextButton({ update(b.copy(paid = b.paid - p)) }) {

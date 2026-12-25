@@ -83,15 +83,22 @@ internal fun List<LoanBook>.outstanding(type: LoanType): String =
         .map { (currency, books) -> books.map { it.left }.total().show(currency) + " " + currency }
         .joinToString(" · ")
 
-internal suspend fun Ledger.addFromIvy(data: CreateLoanData): java.util.UUID = db.withTransaction {
+internal suspend fun Ledger.addFromIvy(
+    data: CreateLoanData,
+    person: String? = null
+): java.util.UUID = db.withTransaction {
     val name = data.name.trim()
     val wallet = requireNotNull(data.account).id.toString()
     val currency = code(wallet)
     val amount = data.amount.units(currency)
     require(amount > 0 && amount.legacy(currency) == data.amount && name.isNotEmpty())
-    val matches = rows.list("person").map { it.read<Person>() }.filter { it.name.trim().equals(name, true) }
-    require(matches.size <= 1)
-    val who = matches.singleOrNull() ?: Person(name).also { save("person", it.id, it) }
+    val who = if (person != null) {
+        requireNotNull(load<Person>("person", person))
+    } else {
+        val matches = rows.list("person").map { it.read<Person>() }.filter { it.name.trim().equals(name, true) }
+        require(matches.size <= 1)
+        matches.singleOrNull() ?: Person(name).also { save("person", it.id, it) }
+    }
     val title = data.note?.takeIf { it.isNotBlank() } ?: name
     val loan = LoanEntity(
         name = title,
@@ -114,8 +121,25 @@ internal suspend fun Ledger.addFromIvy(data: CreateLoanData): java.util.UUID = d
     loan.id
 }
 
+/** Keep the unnamed balance in sync without renaming any explicit items or changing allocation IDs. */
+internal suspend fun Ledger.updateLoanTitle(loan: LoanEntity, title: String, note: String?): Unit = db.withTransaction {
+    val key = loan.id.toString()
+    val debt = requireNotNull(load<Debt>("debt", key))
+    val rest = debt.unassigned()
+    if (rest != null && rest.title == loan.name) {
+        val parts = debt.parts.map { if (it.id == rest.id) it.copy(title = title) else it }
+        save("debt", key, debt.copy(parts = parts))
+    }
+    db.writeLoanDao.save(loan.copy(name = title, note = note))
+}
+
 /** Editing a checklist never changes the principal, deletes a payment or detaches an allocation. */
-internal suspend fun Ledger.saveItems(key: String, before: Debt, items: List<Part>): Unit = db.withTransaction {
+internal suspend fun Ledger.saveItems(
+    key: String,
+    before: Debt,
+    items: List<Part>,
+    remainder: String? = null
+): Unit = db.withTransaction {
     require(load<Debt>("debt", key) == before)
     require(items.isNotEmpty() && items.distinctBy { it.id }.size == items.size)
     require(items.all { it.title.isNotBlank() && it.amount > 0 })
@@ -124,7 +148,8 @@ internal suspend fun Ledger.saveItems(key: String, before: Debt, items: List<Par
     for ((item, payments) in applied.groupBy { it.part }) {
         require(items.single { it.id == item }.amount >= payments.map { it.amount }.total())
     }
-    save("debt", key, before.copy(parts = items, itemized = true))
+    require(remainder == null || items.last().id == remainder)
+    save("debt", key, before.copy(parts = items, itemized = items.first().id != remainder, remainderId = remainder))
 }
 
 internal suspend fun Ledger.deleteUnpaidLoan(key: String, before: Debt): Unit = db.withTransaction {

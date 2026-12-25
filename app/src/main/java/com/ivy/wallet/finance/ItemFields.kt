@@ -1,0 +1,206 @@
+package com.ivy.wallet.finance
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.unit.dp
+import com.ivy.design.l0_system.UI
+import com.ivy.design.l0_system.style
+import com.ivy.ui.R
+import com.ivy.wallet.ui.theme.Red
+import com.ivy.wallet.ui.theme.components.IvyCircleButton
+import com.ivy.wallet.ui.theme.components.IvyNameTextField
+import com.ivy.wallet.ui.theme.components.IvyOutlinedButton
+
+@Composable
+private fun ItemField(
+    text: String,
+    hint: String,
+    focus: FocusRequester,
+    isPrice: Boolean,
+    update: (String) -> Unit,
+    advance: () -> Unit
+) {
+    var field by remember { mutableStateOf(TextFieldValue(text, TextRange(text.length))) }
+    val value = if (field.text == text) field else TextFieldValue(text, TextRange(text.length))
+    IvyNameTextField(
+        modifier = Modifier.fillMaxWidth().heightIn(min = 40.dp).clickable { focus.requestFocus() },
+        value = value,
+        hint = hint,
+        focusRequester = focus,
+        keyboardOptions = KeyboardOptions(
+            keyboardType = if (isPrice) KeyboardType.Decimal else KeyboardType.Text,
+            imeAction = if (isPrice) ImeAction.Done else ImeAction.Next
+        ),
+        keyboardActions = KeyboardActions(onNext = { advance() }, onDone = { advance() })
+    ) {
+        field = it
+        if (it.text != text) update(it.text)
+    }
+}
+
+@Composable
+internal fun ItemFields(
+    panel: Panel,
+    currency: String,
+    name: String,
+    price: String,
+    onName: (String) -> Unit,
+    onPrice: (String) -> Unit,
+    save: () -> Unit
+) {
+    val title = remember { FocusRequester() }
+    val amount = remember { FocusRequester() }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1.4f)) {
+            ItemField(name, panel.t("Item", "البند"), title, false, onName) { amount.requestFocus() }
+        }
+        Spacer(Modifier.width(16.dp))
+        Column(Modifier.weight(1f)) {
+            ItemField(price, panel.t("Price", "السعر"), amount, true, onPrice, save)
+        }
+        Spacer(Modifier.width(6.dp))
+        Text(currency, style = UI.typo.c.style())
+    }
+    LaunchedEffect(Unit) { title.requestFocus() }
+}
+
+@Composable
+internal fun Panel.ItemEditor(
+    currency: String,
+    current: Line?,
+    cancel: () -> Unit,
+    save: (Line, () -> Unit) -> Unit
+) {
+    var adding by rememberSaveable(current?.id) { mutableStateOf(false) }
+    val open = adding || current != null
+    val focus = LocalFocusManager.current
+    fun finish() {
+        focus.clearFocus()
+        adding = false
+        cancel()
+    }
+    Column(Modifier.fillMaxWidth().animateContentSize()) {
+        if (!open) {
+            IvyOutlinedButton(t("Add item", "إضافة بند"), R.drawable.ic_add) { adding = true }
+            return@Column
+        }
+        key(current?.id) {
+            var name by rememberSaveable { mutableStateOf(current?.title.orEmpty()) }
+            var price by rememberSaveable {
+                mutableStateOf(
+                    current?.price?.let { Math.abs(it).show(currency) }.orEmpty()
+                )
+            }
+            var quantity by rememberSaveable { mutableIntStateOf(current?.quantity ?: 1) }
+            var discount by rememberSaveable { mutableStateOf((current?.price ?: 0L) < 0L) }
+            var options by rememberSaveable { mutableStateOf(false) }
+            val value = price.toMinorOrZero(currency)
+            val unit = if (discount && value > 0L) -value else value
+            val valid = !busy && name.isNotBlank() && unit != 0L &&
+                runCatching { Math.multiplyExact(unit, quantity.toLong()) }.isSuccess
+            fun submit() {
+                if (!valid) return
+                val line = Line(name.trim(), unit, quantity, current?.owners.orEmpty(), false, current?.id ?: id())
+                save(line) { finish() }
+            }
+            ItemFields(this@ItemEditor, currency, name, price, { name = it }, { price = it }, ::submit)
+            AnimatedVisibility(options) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    val less = t("Decrease quantity", "تقليل العدد")
+                    val more = t("Increase quantity", "زيادة العدد")
+                    TextButton(
+                        { quantity-- },
+                        modifier = Modifier.semantics { contentDescription = less },
+                        enabled = quantity > 1
+                    ) { Text("−", style = UI.typo.b1.style()) }
+                    AnimatedContent(quantity, label = "Quantity") { Text(it.toString(), style = UI.typo.b1.style()) }
+                    TextButton(
+                        { quantity++ },
+                        modifier = Modifier.semantics { contentDescription = more },
+                        enabled = quantity < Int.MAX_VALUE
+                    ) { Text("+", style = UI.typo.b1.style()) }
+                    TextButton({ discount = !discount }) {
+                        Text(
+                            t("Discount", "خصم"),
+                            style = UI.typo.b2.style(if (discount) Red else UI.colors.pureInverse)
+                        )
+                    }
+                }
+            }
+            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(::finish) { Text(t("Cancel", "إلغاء"), style = UI.typo.b2.style()) }
+                Spacer(Modifier.weight(1f))
+                TextButton({ options = !options }) {
+                    val qty = if (discount) t("Discount", "خصم") else t("Qty", "العدد")
+                    Text("$qty × $quantity", style = UI.typo.b2.style())
+                }
+                val confirm = t("Save item", "حفظ البند")
+                IvyCircleButton(
+                    modifier = Modifier.size(44.dp).testTag("save_item").semantics { contentDescription = confirm },
+                    backgroundPadding = 10.dp,
+                    icon = R.drawable.ic_check,
+                    enabled = valid,
+                    onClick = ::submit
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun Panel.ItemRow(line: Line, currency: String, edit: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(UI.shapes.r4).background(UI.colors.medium).clickable(onClick = edit)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        val prefix = if (line.uncertain) "? " else ""
+        Column(Modifier.weight(1f)) {
+            Text(prefix + line.title, style = UI.typo.b2.style(fontWeight = FontWeight.ExtraBold))
+            if (line.quantity != 1) {
+                Text(
+                    line.quantity.toString() + " × " + line.price.show(currency),
+                    style = UI.typo.c.style()
+                )
+            }
+        }
+        Text(line.amount.show(currency) + " " + currency, style = UI.typo.b2.style())
+    }
+}

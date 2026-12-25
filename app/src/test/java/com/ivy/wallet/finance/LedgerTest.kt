@@ -168,6 +168,65 @@ class LedgerTest {
         assertNull(ledger.load<Debt>("debt", key))
     }
 
+    @Test fun personShowsBothBalancesAndEachTransactionOnlyOnce() = runBlocking {
+        val data = newLoan("Mazen", 300.0).copy(type = LoanType.LEND, note = "Lunch")
+        val first = ledger.addFromIvy(data)
+        val second = ledger.addFromIvy(data.copy(amount = 60.0, note = "Taxi"))
+        ledger.addFromIvy(data.copy(type = LoanType.BORROW, amount = 600.0, note = "Books"))
+        val bank = ledger.post(wallet, -30000, "SMS")
+        ledger.linkAdvance(first, bank)
+        assertTrue(runCatching { ledger.linkAdvance(first, bank) }.isFailure)
+        assertTrue(runCatching { ledger.linkAdvance(second, bank) }.isFailure)
+        val debts = ledger.rows.all().of<Debt>("debt")
+        val person = debts.getValue(first.toString()).person
+        val payment = ledger.post(wallet, 600, "Payment")
+        val parts = listOf(first, second).map {
+            val key = it.toString()
+            Allocation(key, debts.getValue(key).parts.single().id, 300)
+        }
+        ledger.pay(wallet, person, parts, payment)
+        val account = cards().accountsByPerson().single()
+        val lent = account.books.single { it.collect }
+        assertEquals(35400L, lent.left)
+        assertEquals(60000L, account.books.single { !it.collect }.left)
+        assertEquals(29700L, lent.singleLoan(first).left)
+        assertEquals(5700L, lent.singleLoan(second).left)
+        val history = account.activity(debts, ledger.rows.all().of<Payment>("payment").values, mapOf(first.toString() to bank))
+        assertEquals(4, history.size)
+        assertEquals(600L, history.single { it.transaction == payment }.amount)
+        assertEquals("Lunch", history.single { it.transaction == bank }.reason)
+        assertEquals(-29400L, ledger.balance(wallet, Long.MAX_VALUE))
+    }
+
+    @Test fun oneItemCanBeSavedWithoutListingTheEntireLoan() = runBlocking {
+        val key = ledger.addFromIvy(newLoan("منى", 500.0)).toString()
+        suspend fun debt() = requireNotNull(ledger.load<Debt>("debt", key))
+        val before = debt()
+        val (items, rest) = ItemBudget(before, emptyMap(), null, "منى").update("كتب", 42000)
+        ledger.saveItems(key, before, items, rest)
+        val partial = debt()
+        assertEquals(8000L, partial.unassigned()?.amount)
+        assertEquals(50000L, cards().single().left)
+        ledger.pay(wallet, partial.person, listOf(Allocation(key, items.first().id, 10000)))
+        val paid = mapOf(items.first().id to 10000L)
+        val edit = ItemBudget(partial, paid, items.first(), "منى")
+        assertTrue(runCatching { edit.update("كتب", 9999) }.isFailure)
+        val next = ItemBudget(partial, paid, null, "منى")
+        assertTrue(runCatching { next.update("غداء", 8001) }.isFailure)
+        val (full, unused) = next.update("غداء", 8000)
+        ledger.saveItems(key, partial, full, unused)
+        val complete = debt()
+        assertNull(complete.unassigned())
+        val (smaller, remainder) = ItemBudget(complete, paid, full.first(), "منى").update("كتب", 40000)
+        ledger.saveItems(key, complete, smaller, remainder)
+        assertEquals("منى", debt().unassigned()?.title)
+        ledger.updateLoanTitle(cards().single().first, "الدراسة", "الدراسة")
+        assertEquals("الدراسة", debt().unassigned()?.title)
+        assertEquals("كتب", debt().parts.first().title)
+        assertEquals(items.first().id, debt().parts.first().id)
+        assertEquals(40000L, cards().single().left)
+    }
+
     @Test fun simplePaymentsRespectOrderCurrencyAndDirection() = runBlocking {
         val books = Part("Books", 5000)
         val lunch = Part("Lunch", 3500)

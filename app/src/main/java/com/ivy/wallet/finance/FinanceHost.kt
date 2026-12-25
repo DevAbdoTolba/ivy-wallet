@@ -160,7 +160,8 @@ internal fun FinanceHost(app: IvyAndroidApp, unlocked: Boolean, content: @Compos
         focus.clearFocus()
         stack.forEach { holder.removeState(it) }
         stack = arrayListOf()
-        app.nav.navigateTo(com.ivy.navigation.LoanDetailsScreen(id))
+        val destination = com.ivy.navigation.LoanDetailsScreen(id)
+        if (app.nav.currentScreen != destination) app.nav.navigateTo(destination)
     }) }
     val route = stack.lastOrNull().orEmpty()
     val recovery = app.vault.prefs
@@ -305,7 +306,14 @@ internal fun LinkedEntry(id: String, legacy: @Composable () -> Unit) {
     val revision = com.ivy.ui.LocalLedgerRevision.current
     var target by remember(id) { mutableStateOf<String?>(null) }
     LaunchedEffect(id, revision) {
-        target = app.ledger.load<String>("used", id).orEmpty()
+        val link = app.ledger.load<String>("used", id)
+        val loan = link?.takeIf { app.ledger.rows.get("debt", it) != null }
+            ?: app.ledger.load<Payment>("payment", id)?.allocations?.map { it.loan }?.distinct()?.singleOrNull()
+        target = when {
+            loan != null -> "loan/$loan"
+            link != null -> "receipt/$id"
+            else -> ""
+        }
     }
     when (target) {
         null -> LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -315,7 +323,11 @@ internal fun LinkedEntry(id: String, legacy: @Composable () -> Unit) {
             LaunchedEffect(target, id) {
                 if (open != null) {
                     app.nav.back()
-                    open("receipt/$id")
+                    val destination = requireNotNull(target)
+                    if (destination.startsWith("loan/")) {
+                        val screen = com.ivy.navigation.LoanDetailsScreen(destination.substringAfter('/').uuid())
+                        if (app.nav.currentScreen != screen) app.nav.navigateTo(screen)
+                    } else open(destination)
                 }
             }
         }

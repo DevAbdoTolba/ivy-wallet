@@ -15,6 +15,7 @@ import com.ivy.features.FeaturesScreenImpl
 import com.ivy.importdata.csv.CSVScreen
 import com.ivy.importdata.csvimport.ImportCSVScreen
 import com.ivy.wallet.finance.WalletLoans
+import com.ivy.wallet.finance.WalletLoanAccount
 import com.ivy.wallet.finance.WalletLoanDetails
 import com.ivy.main.MainScreen
 import com.ivy.navigation.AttributionsScreen
@@ -85,6 +86,7 @@ fun BoxWithConstraintsScope.IvyNavGraph(screen: Screen?) {
         is ReportScreen -> ReportScreen(screen = screen)
         is BudgetScreen -> BudgetScreen(screen = screen)
         is LoansScreen -> WalletLoans()
+        is com.ivy.navigation.LoanAccountScreen -> WalletLoanAccount(screen)
         is LoanDetailsScreen -> WalletLoanDetails(screen)
         is SearchScreen -> SearchScreen(screen = screen)
         is CSVScreen -> CSVScreen(screen = screen)

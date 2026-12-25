@@ -1,11 +1,9 @@
 package com.ivy.wallet.finance
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraintsScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
@@ -16,171 +14,152 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
-import com.ivy.design.l0_system.UI
-import com.ivy.design.l0_system.style
-import com.ivy.wallet.ui.theme.Ivy
-import com.ivy.wallet.ui.theme.Red
-import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.room.withTransaction
-import com.ivy.domain.legacy.ui.IvyColorPicker
-import com.ivy.ui.R
-import com.ivy.wallet.ui.theme.components.IvyOutlinedButton
+import com.ivy.design.l0_system.UI
+import com.ivy.design.l0_system.style
+import com.ivy.wallet.ui.theme.Red
+import com.ivy.wallet.ui.theme.modal.ModalAddSave
 import com.ivy.wallet.ui.theme.modal.ModalSave
-import kotlinx.serialization.encodeToString
+
+/** Only the unassigned share can shrink. Paid item IDs and the original principal never change. */
+internal class ItemBudget(
+    private val debt: Debt,
+    private val paid: Map<String, Long>,
+    private val current: Part?,
+    private val loanTitle: String
+) {
+    private val remainder = debt.unassigned()
+    private val assigned = debt.parts.filterNot { it.id == remainder?.id || it.id == current?.id }
+    private val pool = (remainder?.amount ?: 0L) + (current?.amount ?: 0L)
+    val minimum = paid[current?.id] ?: 0L
+    val maximum = pool - (paid[remainder?.id] ?: 0L)
+
+    fun update(name: String, amount: Long): Pair<List<Part>, String?> {
+        require(amount in minimum..maximum)
+        require(amount > 0 || current != null)
+        val item = if (amount == 0L) null else Part(name.trim(), amount, current?.id ?: id())
+        val result = assigned.toMutableList()
+        if (item != null) {
+            val index = if (current == null) result.size else debt.parts.indexOf(current)
+            result.add(index, item)
+        }
+        val left = pool - amount
+        if (left == 0L) return result to null
+        val rest = remainder?.copy(amount = left) ?: Part(loanTitle, left)
+        result.add(rest)
+        return result to rest.id
+    }
+}
+
+internal fun Debt.unassigned(): Part? = when {
+    remainderId != null -> parts.find { it.id == remainderId }
+    !itemized -> parts.singleOrNull()
+    else -> null
+}
 
 @Composable
-internal fun BoxWithConstraintsScope.ItemSheet(panel: Panel, book: LoanBook, loan: String, close: () -> Unit) {
+internal fun BoxWithConstraintsScope.ItemSheet(panel: Panel, book: LoanBook, itemId: String, close: () -> Unit) {
+    val loan = book.first.id.toString()
     val before = remember(loan) { panel.debts.getValue(loan) }
-    val currency = before.currency
-    val total = before.parts.map { it.amount }.total()
-    val paid = panel.payments.values.flatMap { it.allocations }.filter { it.loan == loan }.groupBy { it.part }
-    var draft by rememberSaveable {
-        val items = when {
-            before.itemized || before.parts.size > 1 -> before.parts
-            paid.isEmpty() -> emptyList()
-            else -> listOf(before.parts.single().copy(amount = paid.values.flatten().map { it.amount }.total()))
-        }
-        mutableStateOf(codec.encodeToString(items))
+    val current = before.parts.find { it.id == itemId }
+    val paid = panel.payments.values.flatMap { it.allocations }.filter { it.loan == loan }
+        .groupBy { it.part }.mapValues { (_, values) -> values.map { it.amount }.total() }
+    val budget = ItemBudget(before, paid, current, book.first.name)
+    var name by rememberSaveable { mutableStateOf(current?.title.orEmpty()) }
+    var price by rememberSaveable { mutableStateOf(current?.amount?.show(book.currency).orEmpty()) }
+    val amount = price.toMinorOrZero(book.currency)
+    val valid = name.isNotBlank() && amount in budget.minimum.coerceAtLeast(1L)..budget.maximum && !panel.busy
+    fun save(value: Long) {
+        val (items, rest) = budget.update(name, value)
+        panel.runTask(done = close) { panel.ledger.saveItems(loan, before, items, rest) }
     }
-    val items = remember(draft) { codec.decodeFromString<List<Part>>(draft) }
-    val left = total - items.map { it.amount }.total()
-    var edit by rememberSaveable { mutableStateOf<String?>(null) }
-    var title by rememberSaveable { mutableStateOf("") }
-    var price by rememberSaveable { mutableStateOf("") }
-    val current = items.find { it.id == edit }
-    val value = price.toMinorOrZero(currency)
-    val minimum = paid[edit].orEmpty().map { it.amount }.total().coerceAtLeast(1)
-    val maximum = left + (current?.amount ?: 0)
-    val valid = title.isNotBlank() && value in minimum..maximum
-    val remainder = if (valid) maximum - value else left
-    fun updated(): List<Part> {
-        val part = Part(title.trim(), value, current?.id ?: id())
-        return if (current == null) items + part else items.map { if (it.id == edit) part else it }
-    }
-    fun reset() {
-        edit = null
-        title = ""
-        price = ""
-    }
-    val filled = title.isNotBlank() || price.isNotBlank() || edit != null
     LoanSheet(
-        title = panel.t("Break down into items", "تقسيم الدين إلى بنود"),
+        title = if (current == null) panel.t("Add item", "إضافة بند") else panel.t("Edit item", "تعديل البند"),
         close = close,
-        primary = {
-            ModalSave(enabled = !panel.busy && remainder == 0L && (!filled || valid)) {
-                val result = if (filled) updated() else items
-                panel.runTask(done = close) { panel.ledger.saveItems(loan, before, result) }
-            }
-        }
+        primary = { ModalAddSave(item = current, enabled = valid) { save(amount) } }
     ) {
-        Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Section(book.name + " · " + total.show(currency) + " " + currency)
-            items.forEach { item ->
-                Row(
-                    Modifier.fillMaxWidth().clip(UI.shapes.r4).background(UI.colors.medium),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(
-                        Modifier.weight(1f).clickable {
-                        title = item.title
-                        price = item.amount.show(currency)
-                        edit = item.id
-                    }.padding(horizontal = 16.dp, vertical = 12.dp)
-                    ) {
-                        Text(item.title, style = UI.typo.b1.style())
-                        Text(item.amount.show(currency) + " " + currency, style = UI.typo.b2.style())
-                    }
-                    if (item.id !in paid) {
-                        TextButton({
-                        draft = codec.encodeToString(items - item)
-                        if (edit == item.id) reset()
-                    }) { Text(panel.t("Remove", "حذف"), style = UI.typo.b2.style(color = Red)) }
+        Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp)) {
+            ItemFields(panel, book.currency, name, price, { name = it }, { price = it }) {
+                if (valid) save(amount)
+            }
+            Row(Modifier.fillMaxWidth()) {
+                TextButton({ price = budget.maximum.show(book.currency) }) {
+                    val available = panel.t("Available", "المتاح") + " · " + budget.maximum.show(book.currency)
+                    Text(
+                        available,
+                        style = UI.typo.b2.style(if (amount > budget.maximum) Red else UI.colors.pureInverse)
+                    )
+                }
+                Spacer(Modifier.weight(1f))
+                if (current != null && budget.minimum == 0L) {
+                    TextButton({ save(0) }, enabled = !panel.busy) {
+                        Text(panel.t("Remove", "حذف"), style = UI.typo.b2.style(Red))
                     }
                 }
             }
-            Row(Modifier.fillMaxWidth().background(Ivy.copy(alpha = .16f), UI.shapes.r4).padding(14.dp)) {
-                Column(Modifier.weight(1f)) {
-                    Text(panel.t("Items total", "مجموع البنود"), style = UI.typo.c.style())
-                    Text(
-                        (total - remainder).show(currency),
-                        style = UI.typo.b1.style(fontWeight = FontWeight.ExtraBold)
-                    )
-                }
-                Column(Modifier.weight(1f), horizontalAlignment = Alignment.End) {
-                    Text(panel.t("Remaining", "المتبقي"), style = UI.typo.c.style())
-                    Text(
-                        remainder.show(currency) + " " + currency,
-                        style = UI.typo.b1.style(fontWeight = FontWeight.ExtraBold)
-                    )
-                }
-            }
-            if (left > 0 || current != null) {
-                Field(panel.t("Item", "البند"), title) { title = it }
-                Field(panel.t("Amount", "المبلغ"), price, keyboardType = KeyboardType.Decimal) { price = it }
-                if (price.isNotEmpty() && value !in minimum..maximum) {
-                    Caption(minimum.show(currency) + " – " + maximum.show(currency) + " " + currency)
-                }
-                if (valid && remainder > 0) {
-                    IvyOutlinedButton(
-                    text = if (current == null) panel.t("Add item", "إضافة بند") else panel.t("Update", "تعديل"),
-                    iconStart = R.drawable.ic_plus
-                ) {
-                    draft = codec.encodeToString(updated())
-                    reset()
-                }
-                }
-                if (current != null) {
-                    TextButton(
-                        { reset() }
-                    ) { Text(panel.t("Cancel edit", "إلغاء التعديل"), style = UI.typo.b2.style()) }
-                }
+            if (budget.minimum > 0L) {
+                Caption(panel.t("Paid", "المدفوع") + " · " + budget.minimum.show(book.currency))
             }
         }
     }
 }
 
 @Composable
-internal fun BoxWithConstraintsScope.EditBookSheet(panel: Panel, book: LoanBook, close: () -> Unit) {
+internal fun BoxWithConstraintsScope.EditBookSheet(
+    panel: Panel,
+    book: LoanBook,
+    personOnly: Boolean,
+    close: () -> Unit
+) {
     val who = requireNotNull(book.key.person)
     var name by rememberSaveable { mutableStateOf(book.name) }
-    var color by rememberSaveable { mutableStateOf(book.display().loan.color) }
+    val reason = book.first.note ?: book.first.name.takeUnless { it.equals(book.name, true) }.orEmpty()
+    var purpose by rememberSaveable { mutableStateOf(reason) }
     val unique = panel.people.values.none { it.id != who && it.name.trim().equals(name.trim(), true) }
     LoanSheet(
-        title = panel.t("Edit loans", "تعديل الديون"),
+        title = if (personOnly) panel.t("Edit name", "تعديل الاسم") else panel.t("Edit loan", "تعديل القرض"),
         close = close,
         primary = {
             ModalSave(enabled = name.isNotBlank() && unique && !panel.busy) {
                 panel.runTask(done = close) {
                     panel.db.withTransaction {
                         val original = requireNotNull(panel.ledger.load<Person>("person", who))
-                        panel.ledger.save("person", who, original.copy(name = name.trim()))
-                        book.loans.forEach { member ->
-                            val loan = requireNotNull(panel.db.loanDao.findById(member.id))
-                            val title = if (loan.name == original.name) name.trim() else loan.name
-                            panel.db.writeLoanDao.save(loan.copy(color = color, name = title))
+                        if (personOnly) {
+                            panel.ledger.save("person", who, original.copy(name = name.trim()))
+                            val ids = panel.debts.filterValues { it.person == who }.keys
+                            panel.db.loanDao.findAll().filter { it.id.toString() in ids }.forEach { old ->
+                                if (old.name == original.name && old.note.isNullOrBlank()) {
+                                    panel.ledger.updateLoanTitle(old, name.trim(), null)
+                                }
+                            }
+                        } else {
+                            val loan = requireNotNull(panel.db.loanDao.findById(book.first.id))
+                            val note = purpose.trim().ifEmpty { null }
+                            panel.ledger.updateLoanTitle(loan, note ?: original.name, note)
                         }
                     }
                 }
             }
         }
     ) {
-        Column(Modifier.padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Field(panel.t("Person’s name", "اسم الشخص"), name) { name = it }
-            Caption(
-                if (unique) {
-                    panel.t("Renaming updates this person everywhere.", "سيتغير اسم الشخص في كل السجلات.")
-                } else {
-                    panel.t("That name is already in use.", "هذا الاسم مستخدم بالفعل.")
+        Column(Modifier.padding(horizontal = 24.dp)) {
+            if (personOnly) {
+                Field(panel.t("Name", "الاسم"), name) { name = it }
+                if (!unique) Caption(panel.t("Name already in use", "الاسم مستخدم بالفعل"))
+            } else {
+                Field(panel.t("What was it for?", "ما سبب القرض؟"), purpose) { purpose = it }
+                val tx = panel.advanceFor(book.first.id)
+                if (tx != null) {
+                    TextButton({
+                        close()
+                        panel.go("receipt/$tx")
+                    }) {
+                        Text(panel.t("Linked transaction", "المعاملة المرتبطة"), style = UI.typo.b2.style())
+                    }
                 }
-            )
+            }
         }
-        IvyColorPicker(selectedColor = Color(color)) { color = it.toArgb() }
     }
 }

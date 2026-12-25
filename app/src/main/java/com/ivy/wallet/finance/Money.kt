@@ -43,7 +43,8 @@ internal data class Part(val title: String, val amount: Long, val id: String = i
 internal data class Debt(
     val person: String, val currency: String, val parts: List<Part>,
     val group: String? = null,
-    val itemized: Boolean = false
+    val itemized: Boolean = false,
+    val remainderId: String? = null
 )
 
 @Serializable

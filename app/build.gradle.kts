@@ -118,6 +118,7 @@ dependencies {
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.22.0")
     implementation("androidx.documentfile:documentfile:1.0.1")
     implementation("androidx.room:room-ktx:2.6.1")
+    implementation(projects.feature.accounts)
     implementation(projects.feature.attributions)
     implementation(projects.feature.balance)
     implementation(projects.feature.budgets)

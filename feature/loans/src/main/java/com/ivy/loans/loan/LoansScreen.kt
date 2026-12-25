@@ -81,6 +81,7 @@ fun BoxWithConstraintsScope.LoansContent(
     state: LoanScreenState,
     modifier: Modifier = Modifier,
     personNames: List<String>? = null,
+    accountCard: (@Composable (DisplayLoan) -> Unit)? = null,
     onEventHandler: (LoanScreenEvent) -> Unit = {}
 ) {
     val nav = navigation()
@@ -128,14 +129,12 @@ fun BoxWithConstraintsScope.LoansContent(
             items(loans) { item ->
                 Spacer(Modifier.height(16.dp))
 
-                LoanItem(
-                    displayLoan = item
-                ) {
-                    nav.navigateTo(
-                        screen = LoanDetailsScreen(
-                            loanId = item.loan.id
-                        )
-                    )
+                if (accountCard != null) {
+                    accountCard(item)
+                } else {
+                    LoanItem(displayLoan = item) {
+                        nav.navigateTo(LoanDetailsScreen(item.loan.id))
+                    }
                 }
             }
 
@@ -273,15 +272,16 @@ private fun Toolbar(
 }
 
 @Composable
-private fun LoanItem(
+fun LoanItem(
     displayLoan: DisplayLoan,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     val loan = displayLoan.loan
     val contrastColor = findContrastTextColor(loan.color.toComposeColor())
 
     Column(
-        modifier = Modifier
+        modifier = modifier
             .padding(horizontal = 16.dp)
             .fillMaxWidth()
             .clip(UI.shapes.r4)

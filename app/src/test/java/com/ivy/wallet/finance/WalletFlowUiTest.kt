@@ -25,6 +25,9 @@ import com.ivy.loans.loan.LoanScreenEvent
 import com.ivy.loans.loan.LoanScreenState
 import com.ivy.loans.loan.LoanTab
 import com.ivy.navigation.LoanDetailsScreen
+import com.ivy.navigation.LoanAccountScreen
+import com.ivy.data.model.LoanType
+import com.ivy.wallet.domain.deprecated.logic.model.CreateLoanData
 import com.ivy.navigation.LoansScreen
 import com.ivy.navigation.Navigation
 import com.ivy.navigation.NavigationRoot
@@ -116,9 +119,12 @@ class WalletFlowUiTest {
                                     "EGP", persistentListOf(), persistentListOf(), wallets, bank,
                                     modal.value, false, "", "", false, java.time.Instant.now(), LoanTab.PENDING
                                 )
-                                WalletLoanList(state) {
+                                val dispatch: (LoanScreenEvent) -> Unit = {
                                     if (it == LoanScreenEvent.OnLoanModalDismiss) modal.value = null
+                                    if (it == LoanScreenEvent.OnAddLoan) modal.value = LoanModalData(null, "EGP", bank)
                                 }
+                                if (screen is LoanAccountScreen) PersonStatement(screen, state, dispatch)
+                                else WalletLoanList(state, dispatch)
                             }
                         }
                     }
@@ -156,7 +162,7 @@ class WalletFlowUiTest {
             assertTrue(node.config[SemanticsActions.OnClick].action!!.invoke())
         }
         if (loan) {
-            val borrower = label("Mona", "منى")
+            val borrower = label("Mazen", "مازن")
             fun visible(text: String) = waitFor(text) {
                 it.config.getOrNull(SemanticsProperties.Text)?.any { item -> item.text == text } == true
             }
@@ -187,17 +193,17 @@ class WalletFlowUiTest {
                 assertTrue(fields[0](AnnotatedString(name)))
                 assertTrue(fields[1](AnnotatedString(amount)))
             }
-            val field = waitFor("Person") { it.config.getOrNull(SemanticsActions.SetText) != null }
-            field.config[SemanticsActions.SetText].action!!.invoke(AnnotatedString(borrower))
+            val reason = label("Lunch", "الغداء")
+            item(borrower, reason)
             click(label("Lend money", "اقتراض مال"))
             enterAmount("400")
             click(label("Add", "أضافة"))
-            val addItems = label("Add items", "إضافة بنود")
+            val addItems = label("Add item", "إضافة بند")
             visible(addItems)
             val sign = if (arabic) 1L else -1L
             runBlocking {
                 val created = app.ledger.db.loanDao.findAll().single()
-                assertEquals(borrower, created.name)
+                assertEquals(reason, created.name)
                 assertEquals(borrower, app.ledger.rows.list("person").single().read<Person>().name)
                 assertEquals(key.uuid(), created.accountId)
                 assertEquals(sign * 40000, app.ledger.balance(key, Long.MAX_VALUE))
@@ -206,10 +212,13 @@ class WalletFlowUiTest {
             val rice = label("Rice", "رز")
             val sandwich = label("Sandwich", "سندوتش")
             item(rice, label("150", "١٥٠"))
-            click(label("Add item", "إضافة بند"))
+            click(label("Add", "أضافة"))
+            visible(rice)
+            visible(label("Unassigned · 250.00", "غير موزع · 250.00"))
+            click(addItems)
             item(sandwich, label("250", "٢٥٠"))
-            click(label("Save", "حفظ"))
-            visible(label("Edit items", "تعديل البنود"))
+            click(label("Add", "أضافة"))
+            visible(sandwich)
             click(rice)
             val verb = label("Collect", "سداد")
             visible("$verb 150.00 EGP")
@@ -218,9 +227,32 @@ class WalletFlowUiTest {
             visible(label("1 payment ▾", "دفعة واحدة ▾"))
             settle()
             runBlocking { assertEquals(sign * 25000, app.ledger.balance(key, Long.MAX_VALUE)) }
+            val fare = label("Taxi", "تاكسي")
+            runBlocking {
+                val type = if (arabic) LoanType.BORROW else LoanType.LEND
+                val second = CreateLoanData(
+                    name = borrower, amount = 104.0, type = type, color = com.ivy.wallet.ui.theme.Ivy,
+                    icon = null, account = bank, note = fare, dateTime = java.time.LocalDateTime.now().minusDays(1)
+                )
+                app.ledger.addFromIvy(second)
+                app.ledger.addFromIvy(second.copy(
+                    amount = 600.0, type = if (arabic) LoanType.LEND else LoanType.BORROW,
+                    note = label("Books", "كتب"), dateTime = second.dateTime.minusHours(2)
+                ))
+            }
             assertTrue(nav.back())
-            visible("150.00 EGP / 400.00 EGP (37.50%)")
+            visible(borrower)
+            visible(label("I owe", "عليّ"))
+            visible(label("Owed to me", "لي"))
+            settle()
+            val cards = activity.window.decorView.rootForTests()!!.semanticsOwner.rootSemanticsNode.nodes()
+                .count { it.config.getOrNull(SemanticsProperties.TestTag) == "loan_account" }
+            assertEquals(1, cards)
             click(borrower)
+            visible(fare)
+            visible("104.00 EGP")
+            visible("600.00 EGP")
+            click(reason)
             val addRecord = label("Add record", "إضافة سجل")
             click(addRecord)
             visible("$verb 250.00 EGP")
@@ -245,6 +277,47 @@ class WalletFlowUiTest {
             runBlocking {
                 assertEquals(0L, app.ledger.balance(key, Long.MAX_VALUE))
                 if (existing != null) assertEquals(false, app.ledger.load<Payment>("payment", existing)?.created)
+            }
+            assertTrue(nav.back())
+            val linked = label("Linked transaction", "المعاملة المرتبطة")
+            val icon = waitFor(linked) {
+                it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains(linked) == true &&
+                    it.config.getOrNull(SemanticsActions.OnClick)?.action != null
+            }
+            assertTrue(icon.config[SemanticsActions.OnClick].action!!.invoke())
+            val photos = label("Photos & receipt", "الصور والفاتورة")
+            visible(photos)
+            click(photos)
+            visible(label("Gallery", "الصور"))
+            settle()
+            click(addItems)
+            val tea = label("Tea", "شاي")
+            item(tea, label("12.50", "١٢٫٥٠"))
+            val confirm = waitFor("Save item") {
+                it.config.getOrNull(SemanticsProperties.TestTag) == "save_item"
+            }
+            assertTrue(confirm.config[SemanticsActions.OnClick].action!!.invoke())
+            visible(tea)
+            visible(label("Total · 12.50 EGP", "الإجمالي · 12.50 EGP"))
+            settle()
+            click(tea)
+            click(label("Qty × 1", "العدد × 1"))
+            val more = label("Increase quantity", "زيادة العدد")
+            val increase = waitFor(more) {
+                it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains(more) == true &&
+                    it.config.getOrNull(SemanticsActions.OnClick)?.action != null
+            }
+            assertTrue(increase.config[SemanticsActions.OnClick].action!!.invoke())
+            visible(label("Qty × 2", "العدد × 2"))
+            val update = waitFor("Update item") {
+                it.config.getOrNull(SemanticsProperties.TestTag) == "save_item"
+            }
+            assertTrue(update.config[SemanticsActions.OnClick].action!!.invoke())
+            visible(label("Total · 25.00 EGP", "الإجمالي · 25.00 EGP"))
+            runBlocking {
+                val receipt = app.ledger.rows.list("receipt").single().read<Receipt>()
+                assertEquals(2, receipt.lines.single().quantity)
+                assertEquals(0L, app.ledger.balance(key, Long.MAX_VALUE))
             }
         } else {
             click(label("Link SMS", "ربط الرسائل"))

@@ -111,7 +111,7 @@ fun BoxWithConstraintsScope.LoanDetailsContent(
     modifier: Modifier = Modifier,
     extras: (@Composable () -> Unit)? = null,
     managed: Boolean = false,
-    initialLoans: List<Loan> = listOfNotNull(state.loan),
+    onStartingRecord: (() -> Unit)? = null,
     onEventHandler: (LoanDetailsScreenEvent) -> Unit = {}
 ) {
     val itemColor = state.loan?.color?.toComposeColor() ?: Gray
@@ -187,15 +187,13 @@ fun BoxWithConstraintsScope.LoanDetailsContent(
                         )
                     }
                 )
-                initialLoans.forEach { original ->
-                    item {
-                        InitialRecordItem(
-                            loan = original,
-                            amount = original.amount,
-                            baseCurrency = state.baseCurrency,
-                        )
-                        Spacer(Modifier.height(8.dp))
-                    }
+                item {
+                    InitialRecordItem(
+                        loan = state.loan,
+                        amount = state.loan.amount,
+                        baseCurrency = state.baseCurrency,
+                        onClick = onStartingRecord
+                    )
                 }
             }
 
@@ -387,6 +385,14 @@ private fun LoanItem(
                 )
             }
 
+            loan.note?.takeIf { it.isNotBlank() && it != loan.name }?.let { reason ->
+                Text(
+                    text = reason,
+                    maxLines = 2,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    style = UI.typo.b2.style(color = contrastColor, fontWeight = FontWeight.Normal)
+                )
+            }
             loan.dateTime?.let {
                 Text(
                     text = it.formatNicely(
@@ -799,6 +805,7 @@ private fun InitialRecordItem(
     loan: Loan,
     amount: Double,
     baseCurrency: String,
+    onClick: (() -> Unit)?,
 ) {
     Column(
         modifier = Modifier
@@ -806,6 +813,7 @@ private fun InitialRecordItem(
             .padding(horizontal = 16.dp)
             .clip(UI.shapes.r4)
             .background(UI.colors.medium, UI.shapes.r4)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .testTag("loan_record_item")
     ) {
         IvyButton(
@@ -822,7 +830,7 @@ private fun InitialRecordItem(
                 fontWeight = FontWeight.ExtraBold
             ),
             padding = 8.dp,
-        ) {}
+        ) { onClick?.invoke() }
 
         val timeFormatter = LocalTimeFormatter.current
 

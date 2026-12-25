@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
+import com.ivy.base.model.TransactionType
 import com.ivy.ui.R
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -63,11 +64,32 @@ internal fun Panel.ReceiptScreen(tx: String) {
     fun cameraUri() = FileProvider.getUriForFile(app, app.packageName + ".files",
         File(app.cacheDir, "finance").apply { mkdirs() }.resolve(cameraPath))
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { if (it) attach(cameraUri()) }
-    source?.let { Section(txText(it)) }
+    source?.let {
+        Section(it.title?.takeIf(String::isNotBlank) ?: walletName(it.accountId.toString()))
+        val sign = when (it.type) {
+            TransactionType.INCOME -> "+"
+            TransactionType.EXPENSE -> "−"
+            else -> ""
+        }
+        Caption(listOfNotNull(
+            it.dateTime?.let { date -> dateText(date.toEpochMilli()) },
+            walletName(it.accountId.toString()),
+            sign + it.amount.units(currency).show(currency) + " " + currency
+        ).joinToString(" · "))
+    }
     val linked = rows.firstOrNull { it.kind == "used" && it.id == tx }?.read<String>()
-    val loan = linked?.takeIf { it in debts } ?: payments[tx]?.allocations?.firstOrNull()?.loan
-    if (loan != null) debts[loan]?.let { debt ->
-        Action(t("Loan", "الدين") + " · " + person(debt.person)) { openLoan(loan.uuid()) }
+    val portions = payments[tx]?.allocations.orEmpty().groupBy { it.loan }
+    val linkedLoans = if (linked != null && linked in debts) listOf(linked) else portions.keys
+    for (id in linkedLoans) {
+        val debt = debts[id] ?: continue
+        val name = person(debt.person)
+        val loan = loans.find { it.id.toString() == id } ?: continue
+        val reason = loan.purpose(debt, name) ?: t("Loan", "قرض")
+        val detail = if (portions.size > 1) {
+            val amount = portions.getValue(id).map { it.amount }.total()
+            reason + " · " + amount.show(debt.currency) + " " + debt.currency
+        } else reason
+        OptionRow(R.drawable.ic_vue_type_link, name, detail) { openLoan(loan.id) }
     }
     if (rows.any { it.kind == "adjustment" && it.id == tx }) {
         Action(t("Review balance adjustment", "مراجعة تسوية الرصيد")) { go("sms") }
@@ -78,7 +100,6 @@ internal fun Panel.ReceiptScreen(tx: String) {
     rows.of<Notice>("sms").values.filter { tx in it.transactions }.forEach { n ->
         TextButton({ go("teach/" + n.key) }) { Text(n.sender + " · " + n.body) }
     }
-    Toggle(t("Read receipts offline", "قراءة الفواتير دون إنترنت"), scan) { scan = it }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Box(Modifier.weight(1f)) {
             OptionRow(R.drawable.ic_vue_media_camera, t("Camera", "الكاميرا")) {
@@ -114,6 +135,7 @@ internal fun Panel.ReceiptScreen(tx: String) {
         if (show) Text(receipt.text)
     }
     Expand(t("Receipt details", "تفاصيل الفاتورة"), R.drawable.ic_vue_money_receipt_items) {
+        Toggle(t("Read receipts offline", "قراءة الفواتير دون إنترنت"), scan) { scan = it }
         Field(t("Merchant", "التاجر"), merchant) { merchant = it }
         Field(t("Receipt date", "تاريخ الفاتورة"), day) { day = it }
         Field(t("Printed total", "الإجمالي المكتوب"), printed) { printed = it }
@@ -122,22 +144,25 @@ internal fun Panel.ReceiptScreen(tx: String) {
                 printedTotal = printed.takeIf { it.isNotBlank() }?.minor(currency))) }
         }
     }
-    receipt.lines.forEach { line ->
-        Row {
-            TextButton({ editing = line.id }, Modifier.weight(1f)) {
-                Text((if (line.uncertain) "? " else "") + line.title + " × " + line.quantity + " · " + line.amount.show(currency))
-            }
-            TextButton({ store(receipt.copy(lines = receipt.lines - line)) }) { Text("×") }
+    val active = receipt.lines.find { it.id == editing }
+    receipt.lines.forEach { line -> ItemRow(line, currency) { editing = line.id } }
+    ItemEditor(currency, active, cancel = { editing = null }) { line, finish ->
+        val items = if (active == null) receipt.lines + line else receipt.lines.map { if (it.id == editing) line else it }
+        runTask(done = finish) {
+            items.map { it.amount }.total()
+            ledger.save("receipt", tx, receipt.copy(lines = items))
         }
     }
-    ItemEditor(currency, receipt.lines.find { it.id == editing }) { line ->
-        store(receipt.copy(lines = if (editing == null) receipt.lines + line else receipt.lines.map { if (it.id == editing) line else it }))
-        editing = null
+    if (active != null) TextButton({
+        runTask(done = { editing = null }) { ledger.save("receipt", tx, receipt.copy(lines = receipt.lines - active)) }
+    }) { Text(t("Remove", "حذف")) }
+    if (receipt.lines.isNotEmpty()) {
+        val total = receipt.lines.map { it.amount }.total()
+        Section(t("Total · ", "الإجمالي · ") + total.show(currency) + " " + currency)
+        if (receipt.printedTotal != null && receipt.printedTotal != total) {
+            Text(t("Difference ", "الفرق ") + (receipt.printedTotal - total).show(currency), color = MaterialTheme.colorScheme.error)
+        }
     }
-    val total = receipt.lines.sumOf { it.amount }
-    Section(t("Items total · ", "إجمالي البنود · ") + total.show(currency) + " " + currency)
-    if (receipt.printedTotal != null && receipt.printedTotal != total)
-        Text(t("Difference ", "الفرق ") + (receipt.printedTotal - total).show(currency), color = MaterialTheme.colorScheme.error)
     if (linked == null) {
         if (source == null) Text(t("Save the transaction before starting a group to avoid a second wallet payment.",
             "احفظ المعاملة أولاً قبل بدء المجموعة لتجنب تكرار الدفع."))

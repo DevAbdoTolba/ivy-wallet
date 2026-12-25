@@ -102,6 +102,7 @@ fun BoxWithConstraintsScope.LoanModal(
     onCreateAccount: (CreateAccountData) -> Unit = {},
     onPerformCalculations: () -> Unit = {},
     personNames: List<String>? = null,
+    person: String? = null,
     dismiss: () -> Unit,
 ) {
     val loan = modal?.loan
@@ -110,7 +111,7 @@ fun BoxWithConstraintsScope.LoanModal(
     val timeConverter = LocalTimeConverter.current
 
     var nameTextFieldValue by rememberSaveable(modal?.id, stateSaver = TextFieldValue.Saver) {
-        mutableStateOf(selectEndTextFieldValue(loan?.name))
+        mutableStateOf(selectEndTextFieldValue(person ?: loan?.name))
     }
     var dateTime = modal?.loan?.dateTime ?: with(timeConverter) {
         dateTime.toLocalDateTime()
@@ -198,21 +199,29 @@ fun BoxWithConstraintsScope.LoanModal(
         Spacer(Modifier.height(32.dp))
 
         ModalTitle(
-            text = if (modal?.loan != null) stringResource(R.string.edit_loan) else stringResource(R.string.new_loan),
+            text = person ?: stringResource(if (loan != null) R.string.edit_loan else R.string.new_loan),
         )
 
         Spacer(Modifier.height(24.dp))
 
         IconNameRow(
-            hint = stringResource(if (byPerson) R.string.loan_person_label else R.string.loan_name),
+            hint = stringResource(
+                when {
+                    person != null -> R.string.loan_purpose_label
+                    byPerson -> R.string.loan_person_label
+                    else -> R.string.loan_name
+                }
+            ),
             defaultIcon = R.drawable.ic_custom_loan_m,
             color = color,
             icon = icon,
 
             autoFocusKeyboard = modal?.autoFocusKeyboard ?: true,
 
-            nameTextFieldValue = nameTextFieldValue,
-            setNameTextFieldValue = { nameTextFieldValue = it },
+            nameTextFieldValue = if (person == null) nameTextFieldValue else noteTextFieldValue,
+            setNameTextFieldValue = {
+                if (person == null) nameTextFieldValue = it else noteTextFieldValue = it
+            },
             showChooseIconModal = {
                 chooseIconModalVisible = true
             }
@@ -220,7 +229,7 @@ fun BoxWithConstraintsScope.LoanModal(
 
         Spacer(Modifier.height(24.dp))
 
-        if (byPerson) {
+        if (byPerson && person == null) {
             val query = nameTextFieldValue.text.trim()
             val names = personNames.orEmpty().filter {
                 it.contains(query, ignoreCase = true) && !it.equals(query, ignoreCase = true)
@@ -235,6 +244,13 @@ fun BoxWithConstraintsScope.LoanModal(
                 }
                 Spacer(Modifier.height(8.dp))
             }
+            ModalNameInput(
+                hint = stringResource(R.string.loan_purpose_label),
+                autoFocusKeyboard = false,
+                textFieldValue = noteTextFieldValue,
+                setTextFieldValue = { noteTextFieldValue = it }
+            )
+            Spacer(Modifier.height(16.dp))
         }
 
         LoanTypePicker(
@@ -249,7 +265,7 @@ fun BoxWithConstraintsScope.LoanModal(
             selectedAccount = selectedAcc,
             onSelectedAccountChanged = {
                 selectedAcc = it
-                currencyCode = it.currency ?: getDefaultFIATCurrency().currencyCode
+                currencyCode = it.currency ?: modal?.baseCurrency ?: getDefaultFIATCurrency().currencyCode
             },
             onAddNewAccount = {
                 accountModalData = AccountModalData(
@@ -291,27 +307,29 @@ fun BoxWithConstraintsScope.LoanModal(
 
                 Spacer(modifier = Modifier.height(24.dp))
 
-                Text(
-                    modifier = Modifier.padding(horizontal = 32.dp),
-                    text = stringResource(R.string.note),
-                    style = UI.typo.b2.style(
-                        color = UI.colors.pureInverse,
-                        fontWeight = FontWeight.ExtraBold
+                if (!byPerson) {
+                    Text(
+                        modifier = Modifier.padding(horizontal = 32.dp),
+                        text = stringResource(R.string.note),
+                        style = UI.typo.b2.style(
+                            color = UI.colors.pureInverse,
+                            fontWeight = FontWeight.ExtraBold
+                        )
                     )
-                )
 
-                Spacer(modifier = Modifier.height(24.dp))
+                    Spacer(modifier = Modifier.height(24.dp))
 
-                ModalNameInput(
-                    hint = stringResource(R.string.description_text_field_hint),
-                    autoFocusKeyboard = false,
-                    textFieldValue = noteTextFieldValue,
-                    setTextFieldValue = {
-                        noteTextFieldValue = it
-                    }
-                )
+                    ModalNameInput(
+                        hint = stringResource(R.string.description_text_field_hint),
+                        autoFocusKeyboard = false,
+                        textFieldValue = noteTextFieldValue,
+                        setTextFieldValue = {
+                            noteTextFieldValue = it
+                        }
+                    )
 
-                Spacer(modifier = Modifier.height(24.dp))
+                    Spacer(modifier = Modifier.height(24.dp))
+                }
 
                 IvyCheckboxWithText(
                     modifier = Modifier
@@ -332,8 +350,8 @@ fun BoxWithConstraintsScope.LoanModal(
             label = stringResource(R.string.enter_loan_amount_uppercase),
             currency = currencyCode,
             amount = amount,
-            amountPaddingTop = 40.dp,
-            amountPaddingBottom = 40.dp,
+            amountPaddingTop = if (byPerson) 20.dp else 40.dp,
+            amountPaddingBottom = if (byPerson) 20.dp else 40.dp,
         ) {
             amountModalVisible = true
         }

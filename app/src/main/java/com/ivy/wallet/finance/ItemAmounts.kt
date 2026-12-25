@@ -2,6 +2,8 @@ package com.ivy.wallet.finance
 
 import java.math.BigDecimal
 
+private const val THOUSANDS_GROUP_SIZE = 3
+
 // Formatting for display adds trailing zeroes. In the editor, 6 must still accept another digit.
 internal fun Long.editPrice(currency: String): String =
     BigDecimal.valueOf(this, scale(currency)).abs().stripTrailingZeros().toPlainString()
@@ -11,7 +13,7 @@ internal fun String.itemPrice(currency: String): Long? {
     // Only accept a decimal comma when it cannot also be a thousands group.
     val decimal = when {
         text.startsWith(".") -> "0$text"
-        '٬' !in this && ',' in text && '.' !in text && scale(currency) >= 3 &&
+        '٬' !in this && ',' in text && '.' !in text && scale(currency) >= THOUSANDS_GROUP_SIZE &&
             text.matches(Regex("[0-9]+,[0-9]{3}")) -> return null
         '٬' !in this && text.matches(Regex("[0-9]+,[0-9]{0,2}")) -> text.replace(',', '.')
         else -> text

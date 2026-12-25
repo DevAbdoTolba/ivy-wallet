@@ -49,24 +49,26 @@ import com.ivy.wallet.ui.theme.Red
 import com.ivy.wallet.ui.theme.components.IvyCircleButton
 import com.ivy.wallet.ui.theme.components.IvyNameTextField
 import com.ivy.wallet.ui.theme.components.IvyOutlinedButton
-
-private fun itemValue(text: String) = TextFieldValue(text, TextRange(text.length))
+import kotlinx.collections.immutable.ImmutableList
 
 @Composable
-internal fun rememberItemText(initial: String) =
-    rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(itemValue(initial)) }
+internal fun rememberItemText(initial: String): MutableState<TextFieldValue> =
+    rememberSaveable(stateSaver = TextFieldValue.Saver) {
+        mutableStateOf(TextFieldValue(initial, TextRange(initial.length)))
+    }
 
 @Composable
 private fun ItemField(
-    field: MutableState<TextFieldValue>,
+    field: TextFieldValue,
     hint: String,
     focus: FocusRequester,
     isPrice: Boolean,
+    update: (TextFieldValue) -> Unit,
     advance: () -> Unit
 ) {
     IvyNameTextField(
         modifier = Modifier.fillMaxWidth().heightIn(min = 40.dp),
-        value = field.value,
+        value = field,
         singleLine = true,
         hint = hint,
         focusRequester = focus,
@@ -74,29 +76,30 @@ private fun ItemField(
             keyboardType = if (isPrice) KeyboardType.Decimal else KeyboardType.Text,
             imeAction = if (isPrice) ImeAction.Done else ImeAction.Next
         ),
-        keyboardActions = KeyboardActions(onNext = { advance() }, onDone = { advance() })
-    ) {
-        field.value = it
-    }
+        keyboardActions = KeyboardActions(onNext = { advance() }, onDone = { advance() }),
+        onValueChanged = update
+    )
 }
 
 @Composable
 internal fun ItemFields(
     panel: Panel,
     currency: String,
-    name: MutableState<TextFieldValue>,
-    price: MutableState<TextFieldValue>,
+    name: TextFieldValue,
+    price: TextFieldValue,
+    onName: (TextFieldValue) -> Unit,
+    onPrice: (TextFieldValue) -> Unit,
     save: () -> Unit
 ) {
     val title = remember { FocusRequester() }
     val amount = remember { FocusRequester() }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1.4f)) {
-            ItemField(name, panel.t("Item", "البند"), title, false) { amount.requestFocus() }
+            ItemField(name, panel.t("Item", "البند"), title, false, onName) { amount.requestFocus() }
         }
         Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f)) {
-            ItemField(price, panel.t("Price", "السعر"), amount, true, save)
+            ItemField(price, panel.t("Price", "السعر"), amount, true, onPrice, save)
         }
         Spacer(Modifier.width(6.dp))
         Text(currency, style = UI.typo.c.style())
@@ -132,11 +135,11 @@ private fun Panel.ShowTotals(totals: ItemTotals, currency: String) {
 @Composable
 internal fun Panel.ItemEditor(
     currency: String,
-    lines: List<Line>,
+    lines: ImmutableList<Line>,
     current: Line?,
     target: Long?,
-    showSavedTotal: Boolean = true,
     cancel: () -> Unit,
+    showSavedTotal: Boolean = true,
     save: (Line, () -> Unit) -> Unit
 ) {
     var adding by rememberSaveable(current?.id) { mutableStateOf(false) }
@@ -156,22 +159,22 @@ internal fun Panel.ItemEditor(
             return@Column
         }
         key(current?.id) {
-            val name = rememberItemText(current?.title.orEmpty())
-            val price = rememberItemText(current?.price?.editPrice(currency).orEmpty())
+            var name by rememberItemText(current?.title.orEmpty())
+            var price by rememberItemText(current?.price?.editPrice(currency).orEmpty())
             var quantity by rememberSaveable { mutableIntStateOf(current?.quantity ?: 1) }
             var discount by rememberSaveable { mutableStateOf((current?.price ?: 0L) < 0L) }
             var options by rememberSaveable { mutableStateOf(false) }
-            fun unitPrice() = price.value.text.itemPrice(currency)?.let { if (discount) -it else it }
+            fun unitPrice() = price.text.itemPrice(currency)?.let { if (discount) -it else it }
             val unit = unitPrice()
             val totals = unit?.let { itemTotals(lines, current, it, quantity, target) }
-            val valid = !busy && name.value.text.isNotBlank() && totals != null
+            val valid = !busy && name.text.isNotBlank() && totals != null
             // Read the editor state on click. A remembered callback must never save an earlier keystroke.
             val submit: () -> Unit = submit@{
                 val latest = unitPrice() ?: return@submit
-                if (busy || name.value.text.isBlank()) return@submit
+                if (busy || name.text.isBlank()) return@submit
                 if (itemTotals(lines, current, latest, quantity, target) == null) return@submit
                 val line = Line(
-                    name.value.text.trim(),
+                    name.text.trim(),
                     latest,
                     quantity,
                     current?.owners.orEmpty(),
@@ -185,10 +188,10 @@ internal fun Panel.ItemEditor(
                     Caption("$quantity × " + unit.show(currency) + " = " + totals.line.show(currency) + " " + currency)
                 }
                 ShowTotals(totals, currency)
-            } else if (price.value.text.isNotBlank()) {
+            } else if (price.text.isNotBlank()) {
                 Text(t("Check the price", "راجع السعر"), style = UI.typo.c.style(Red))
             }
-            ItemFields(this@ItemEditor, currency, name, price, submit)
+            ItemFields(this@ItemEditor, currency, name, price, { name = it }, { price = it }, submit)
             AnimatedVisibility(options) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     val less = t("Decrease quantity", "تقليل العدد")

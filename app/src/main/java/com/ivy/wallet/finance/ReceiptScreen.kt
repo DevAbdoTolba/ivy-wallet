@@ -20,6 +20,7 @@ import com.ivy.base.model.TransactionType
 import com.ivy.ui.R
 import java.io.ByteArrayOutputStream
 import java.io.File
+import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.*
 
 @Composable
@@ -151,7 +152,7 @@ internal fun Panel.ReceiptScreen(tx: String) {
     if (target != null && target != transactionAmount) {
         Caption(t("Printed total · ", "الإجمالي المكتوب · ") + target.show(currency) + " " + currency)
     }
-    ItemEditor(currency, receipt.lines, active, target, cancel = { editing = null }) { line, finish ->
+    ItemEditor(currency, receipt.lines.toImmutableList(), active, target, cancel = { editing = null }) { line, finish ->
         val items = if (active == null) receipt.lines + line else receipt.lines.map { if (it.id == editing) line else it }
         runTask(done = finish) {
             items.map { it.amount }.total()

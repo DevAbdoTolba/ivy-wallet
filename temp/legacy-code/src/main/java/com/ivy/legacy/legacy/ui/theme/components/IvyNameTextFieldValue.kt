@@ -40,11 +40,11 @@ import com.ivy.legacy.utils.isNotNullOrBlank
 @Suppress("ParameterNaming")
 @Composable
 fun IvyNameTextField(
+    value: TextFieldValue,
+    hint: String?,
     modifier: Modifier = Modifier,
     underlineModifier: Modifier = Modifier,
-    value: TextFieldValue,
     textColor: Color = UI.colors.pureInverse,
-    hint: String?,
     visualTransformation: VisualTransformation = VisualTransformation.None,
     keyboardOptions: KeyboardOptions = KeyboardOptions(
         autoCorrect = true,

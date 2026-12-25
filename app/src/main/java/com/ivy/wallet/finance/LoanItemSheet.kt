@@ -69,17 +69,17 @@ internal fun BoxWithConstraintsScope.ItemSheet(panel: Panel, book: LoanBook, ite
     val paid = panel.payments.values.flatMap { it.allocations }.filter { it.loan == loan }
         .groupBy { it.part }.mapValues { (_, values) -> values.map { it.amount }.total() }
     val budget = ItemBudget(before, paid, current, book.first.name)
-    val name = rememberItemText(current?.title.orEmpty())
-    val price = rememberItemText(current?.amount?.editPrice(book.currency).orEmpty())
-    val amount = price.value.text.itemPrice(book.currency) ?: 0L
-    fun validPrice(value: Long) = name.value.text.isNotBlank() && !panel.busy &&
+    var name by rememberItemText(current?.title.orEmpty())
+    var price by rememberItemText(current?.amount?.editPrice(book.currency).orEmpty())
+    val amount = price.text.itemPrice(book.currency) ?: 0L
+    fun validPrice(value: Long) = name.text.isNotBlank() && !panel.busy &&
         value in budget.minimum.coerceAtLeast(1L)..budget.maximum
     fun save(value: Long) {
-        val (items, rest) = budget.update(name.value.text, value)
+        val (items, rest) = budget.update(name.text, value)
         panel.runTask(done = close) { panel.ledger.saveItems(loan, before, items, rest) }
     }
     val submit: () -> Unit = {
-        price.value.text.itemPrice(book.currency)?.takeIf { validPrice(it) }?.let { save(it) }
+        price.text.itemPrice(book.currency)?.takeIf { validPrice(it) }?.let { save(it) }
     }
     LoanSheet(
         title = if (current == null) panel.t("Add item", "إضافة بند") else panel.t("Edit item", "تعديل البند"),
@@ -87,7 +87,7 @@ internal fun BoxWithConstraintsScope.ItemSheet(panel: Panel, book: LoanBook, ite
         primary = { ModalAddSave(item = current, enabled = validPrice(amount)) { submit() } }
     ) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp)) {
-            if (price.value.text.isNotBlank()) {
+            if (price.text.isNotBlank()) {
                 when {
                     amount == 0L -> Text(panel.t("Check the price", "راجع السعر"), style = UI.typo.c.style(Red))
                     amount < budget.minimum -> Text(
@@ -97,11 +97,11 @@ internal fun BoxWithConstraintsScope.ItemSheet(panel: Panel, book: LoanBook, ite
                     else -> panel.Remaining(budget.maximum - amount, book.currency)
                 }
             }
-            ItemFields(panel, book.currency, name, price, submit)
+            ItemFields(panel, book.currency, name, price, { name = it }, { price = it }, submit)
             Row(Modifier.fillMaxWidth()) {
                 TextButton({
                     val max = budget.maximum.editPrice(book.currency)
-                    price.value = TextFieldValue(max, TextRange(max.length))
+                    price = TextFieldValue(max, TextRange(max.length))
                 }) {
                     val available = panel.t("Available", "المتاح") + " · " + budget.maximum.show(book.currency)
                     Text(

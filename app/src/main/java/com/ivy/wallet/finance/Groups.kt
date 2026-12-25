@@ -23,6 +23,7 @@ import com.ivy.design.l0_system.UI
 import com.ivy.domain.legacy.ui.theme.components.ListItem
 import com.ivy.ui.R
 import java.io.File
+import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.*
 
 @Composable
@@ -187,7 +188,9 @@ internal fun Panel.BillScreen(key: String) {
     }
     val active = b.items.find { it.id == edit }
     val target = b.receipt?.let { rows.of<Receipt>("receipt")[it]?.printedTotal }
-    ItemEditor(currency, b.items, active, target, showSavedTotal = false, cancel = { edit = null }) { line, finish ->
+    ItemEditor(
+        currency, b.items.toImmutableList(), active, target, cancel = { edit = null }, showSavedTotal = false
+    ) { line, finish ->
         val items = if (active == null) b.items + line else b.items.map { if (it.id == edit) line else it }
         runTask(done = finish) { ledger.update(b.copy(items = items)) }
     }

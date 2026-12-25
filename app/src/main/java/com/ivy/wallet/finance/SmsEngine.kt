@@ -34,33 +34,57 @@ internal fun scheduleScan(context: Context, incoming: Boolean = false) {
 }
 
 internal suspend fun inbox(
-    context: Context, sender: String, since: Long, historical: Boolean,
-    group: String? = null
-) = withContext(Dispatchers.IO) {
+    context: Context,
+    sender: String,
+    since: Long,
+    historical: Boolean,
+    group: String? = null,
+    addresses: List<String>? = null
+): List<Notice> = withContext(Dispatchers.IO) {
+    val key = sender.senderKey()
+    val variants = (addresses ?: recentSenders(context, since)).filter { it.senderKey() == key }
     val result = mutableListOf<Notice>()
-    context.contentResolver.query(Telephony.Sms.Inbox.CONTENT_URI,
-        arrayOf("body", "date"), "address = ? AND date >= ?",
-        arrayOf(sender, since.toString()), "date ASC, _id ASC")?.use { cursor ->
-        while (cursor.moveToNext()) {
-            val body = cursor.getString(0) ?: continue
-            if (!blocked(body)) result += Notice(sender, body, cursor.getLong(1), historical, group = group)
+    for (address in (variants + sender).distinct()) {
+        val cursor = context.contentResolver.query(
+            Telephony.Sms.Inbox.CONTENT_URI,
+            arrayOf("address", "body", "date"),
+            "address = ? AND date >= ?",
+            arrayOf(address, since.toString()),
+            "date ASC"
+        )
+        checkNotNull(cursor).use {
+            while (it.moveToNext()) {
+                // Some providers compare address case-insensitively. Keep the actual identity
+                // and timestamp so an old import cannot appear again under another spelling.
+                if (it.getString(0) != address) continue
+                val body = it.getString(1) ?: continue
+                val at = it.getLong(2)
+                if (at >= since && !blocked(body)) result += Notice(address, body, at, historical, group = group)
+            }
         }
     }
-    result
+    result.distinct().sortedBy { it.at }
 }
 
 class InboxWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val ledger = (applicationContext as IvyAndroidApp).ledger
         return try {
-            for (row in ledger.rows.list("sender")) {
+            val watched = ledger.rows.list("sender")
+            if (watched.isEmpty()) return Result.success()
+            val addresses = recentSenders(applicationContext, watched.minOf { it.read<Long>() })
+            val links = ledger.rows.list("link").of<SenderLink>("link")
+            for (row in watched) {
+                if (row.id in links && links.walletFor(row.id) == null) continue
                 val since = row.read<Long>()
                 val started = System.currentTimeMillis()
-                val messages = inbox(applicationContext, row.id, since, false, inputData.getString("group"))
+                val messages = inbox(applicationContext, row.id, since, false, inputData.getString("group"), addresses)
                 for (message in messages) {
                     val stillWatching = ledger.db.withTransaction {
                         if (ledger.rows.get("sender", row.id) != row) return@withTransaction false
-                        ledger.receive(message)
+                        // A visually similar address never inherits an automatic posting rule.
+                        if (message.sender == row.id) ledger.receive(message)
+                        else ledger.queue(message)
                         true
                     }
                     if (!stillWatching) break
@@ -75,6 +99,8 @@ class InboxWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
                 }
             }
             Result.success()
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
         } catch (_: SecurityException) {
             Result.failure()
         } catch (_: Exception) {

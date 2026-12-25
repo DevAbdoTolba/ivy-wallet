@@ -369,6 +369,35 @@ class LedgerTest {
         assertEquals(4700L, ledger.balance(other, Long.MAX_VALUE))
     }
 
+    @Test fun conflictingSenderVariantsRequireOneConfirmedWallet() = runBlocking {
+        val bank = "Bank-AlAhly"
+        val variant = "\u200fBANK\u2011ALAHLY"
+        assertEquals(listOf(bank, "Bank"), listOf(bank, variant, " $bank ", "Bank").senderChoices())
+        ledger.connect(bank, wallet, true, now)
+        val past = Notice(bank, "Paid 10 EGP", now)
+        ledger.queue(past)
+        ledger.post(wallet, -1000, bank)
+        // Simulate a backup from a version that accepted both raw sender strings.
+        ledger.save("link", variant, SenderLink(other, automatic = true))
+        ledger.save("sender", variant, now)
+        ledger.save("scan", variant, now)
+        assertEquals(0, smsStatus(ledger.rows.all())[wallet]?.watching)
+        assertEquals(0, smsStatus(ledger.rows.all())[other]?.watching)
+        assertTrue(runCatching { ledger.connect(variant, other, true) }.isFailure)
+        ledger.connect(variant, other, true, now + 1, confirmMove = true)
+        assertEquals(1, ledger.rows.list("link").size)
+        assertEquals(SenderLink(other), ledger.load<SenderLink>("link", variant))
+        assertEquals(variant, ledger.rows.list("sender").single().id)
+        assertNull(ledger.load<Long>("scan", variant))
+        assertEquals(wallet, ledger.load<Notice>("sms", past.key)?.wallet)
+        val next = past.copy(at = now + 2)
+        ledger.queue(next)
+        assertEquals(other, ledger.load<Notice>("sms", next.key)?.wallet)
+        assertEquals("review", ledger.load<Notice>("sms", next.key)?.status)
+        assertEquals(-1000L, ledger.balance(wallet, Long.MAX_VALUE))
+        assertEquals(0L, ledger.balance(other, Long.MAX_VALUE))
+    }
+
     @Test fun linkedSenderRequiresApprovalThenPostsOnlyToItsWallet() = runBlocking {
         ledger.connect("Bank", other, true, now)
         val rule = Rule("Bank", "Paid {amount} EGP", Kind.EXPENSE, other)

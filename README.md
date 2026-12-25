@@ -9,6 +9,7 @@ Find preview APKs under **Artifacts** in [APK builds](https://github.com/DevAbdo
 ## English
 
 - Go to **Accounts → Link SMS** on a wallet. Grant SMS access and tap a sender from the phone’s inbox. You can also type the exact sender name or number. Linking starts monitoring that sender for this wallet. A wallet can have multiple senders. Moving a sender leaves past transactions in their original wallets.
+- When two spellings of a sender are linked to different wallets, open the sender and select one wallet for future messages. Monitoring pauses until you confirm. Existing transactions stay in place. Alternate spellings require review.
 - Tap the wallet’s **SMS** badge to see pending messages, processed messages and balance checks. Tap a sender for its last scan, **Watch new messages**, **Scan now**, **Older SMS** or **Unlink sender**. If Android restricts access, use **Paste**.
 - Review the suggested amount, direction and fees before choosing **Confirm & remember**. To correct the suggestion, open **Edit amounts and fields**, select a value and choose its role. Keep account digits fixed. New links require approval by default. Turn on **Auto-post learned messages** in sender settings only for trusted patterns. Unknown and conflicting patterns stay in review. A sender name alone cannot prove authenticity.
 - **More** has direct shortcuts for **SMS**, **Split bill**, **Backups** and **Loans**. Android 13 and later support per-app language selection in system settings.
@@ -26,6 +27,7 @@ Find preview APKs under **Artifacts** in [APK builds](https://github.com/DevAbdo
 - افتح **الحسابات** واضغط **ربط الرسائل** على المحفظة المطلوبة. اسمح بقراءة الرسائل واختر اسم البنك أو الشركة من القائمة، أو اكتب اسم المرسل كما يظهر على الهاتف. يمكن ربط أكثر من مرسل بمحفظة واحدة. نقل مرسل إلى محفظة أخرى لا يغيّر معاملاته السابقة.
 - اضغط على زر الرسائل في بطاقة المحفظة لعرض الرسائل المعلّقة والمسجّلة وتسويات الرصيد. اضغط على اسم المرسل لمعرفة وقت آخر فحص أو إيقاف المتابعة أو استيراد رسائل سابقة أو إلغاء الربط.
 - راجع المبلغ ونوع العملية والرسوم واضغط **تأكيد وحفظ القالب**. للتصحيح افتح **تعديل المبالغ والحقول** وحدّد القيمة ثم اختر نوعها. احتفظ بأرقام الحساب ثابتة. يمكنك تفعيل **تسجيل الرسائل المعروفة تلقائياً** من إعدادات المرسل. تبقى الرسائل غير المعروفة بانتظار المراجعة.
+- إذا ظهر اسم المرسل مرتبطاً بمحفظتين، افتحه واختر محفظة واحدة للرسائل الجديدة. تتوقف المتابعة حتى تؤكد اختيارك وتظل المعاملات السابقة في مكانها. الرسائل الواردة بصيغة مختلفة لاسم المرسل تحتاج إلى مراجعة.
 - افتح **المزيد** للوصول مباشرة إلى الرسائل وتقسيم الفواتير والنسخ الاحتياطية والديون.
 - ستطلب المحفظة موافقتك على أول فرق في كل أسبوع يبدأ يوم الاثنين. يمكن مراجعة التسويات وعكسها. إذا منع أندرويد الوصول إلى الرسائل، استخدم اللصق اليدوي.
 - أضف صورة من شاشة المعاملة وراجع الأسعار والكميات المكتوبة بخط اليد قبل تقسيم الفاتورة. حدّد نصيب كل شخص وسجّل المدفوعات والباقي. عند إغلاق المجموعة تتحول المبالغ المتبقية الخاصة بك فقط إلى ديون.

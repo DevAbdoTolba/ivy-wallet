@@ -81,8 +81,10 @@ class WalletFlowUiTest {
     @Config(qualifiers = "ar-rEG-ldrtl-w390dp-h844dp")
     fun borrowAndRepayInArabic() = exerciseWallet(arabic = true, loan = true)
 
+    @Test fun resolveDuplicateSenderBeforePasting() = exerciseWallet(arabic = false, loan = false, conflict = true)
+
     @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
-    private fun exerciseWallet(arabic: Boolean, loan: Boolean) {
+    private fun exerciseWallet(arabic: Boolean, loan: Boolean, conflict: Boolean = false) {
         fun label(en: String, ar: String) = if (arabic) ar else en
         val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         val activity = controller.get()
@@ -91,7 +93,12 @@ class WalletFlowUiTest {
         app.vault.prefs.edit().putBoolean("asked", true).commit()
         runBlocking {
             app.ledger.db.writeSettingsDao.save(SettingsEntity(Theme.LIGHT, "EGP", 0.0, "test"))
-            app.ledger.db.writeAccountDao.save(AccountEntity("Cash", "EGP", 0, id = id().uuid()))
+            val cash = id()
+            app.ledger.db.writeAccountDao.save(AccountEntity("Cash", "EGP", 0, id = cash.uuid()))
+            if (conflict) {
+                app.ledger.save("link", "Bank-AlAhly", SenderLink(key))
+                app.ledger.save("link", "Bank-AlAhly\u200e", SenderLink(cash))
+            }
             app.ledger.db.writeAccountDao.save(AccountEntity("Bank card", "EGP", 0xff684aff.toInt(), id = key.uuid()))
         }
         // Give each Robolectric activity a frame clock independent of the previous test's looper.
@@ -167,7 +174,23 @@ class WalletFlowUiTest {
             }
             assertTrue(node.config[SemanticsActions.OnClick].action!!.invoke())
         }
-        if (loan) {
+        if (conflict) {
+            click("SMS paused")
+            val vendor = waitFor("One sender with both wallets") { node ->
+                val text = node.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text }
+                text.any { it.senderKey() == "bank-alahly" } && text.any { "Cash" in it && "Bank card" in it }
+            }
+            assertTrue(vendor.config[SemanticsActions.OnClick].action!!.invoke())
+            click("Choose wallet")
+            click("Bank card · EGP")
+            click("Link to Bank card")
+            click("Paste SMS")
+            waitFor("Paste message") { it.config.getOrNull(SemanticsProperties.TestTag) == "base_input" }
+            runBlocking {
+                assertEquals(key, app.ledger.rows.list("link").single().read<SenderLink>().wallet)
+                assertEquals(1, app.ledger.rows.list("sender").size)
+            }
+        } else if (loan) {
             val borrower = label("Mazen", "مازن")
             fun visible(text: String) = waitFor(text) {
                 it.config.getOrNull(SemanticsProperties.Text)?.any { item -> item.text == text } == true
@@ -395,6 +418,24 @@ class WalletFlowUiTest {
                 app.ledger.receive(
                     Notice("Bank-EG", label("Paid 40 EGP", "تم خصم ٤٠ جنيه"), System.currentTimeMillis())
                 )
+                assertEquals(-10500L, app.ledger.balance(key, Long.MAX_VALUE))
+            }
+            click(label("Paste SMS", "لصق رسالة"))
+            val paste = waitFor("Paste message") {
+                it.config.getOrNull(SemanticsProperties.TestTag) == "base_input" &&
+                    it.config.getOrNull(SemanticsActions.SetText)?.action != null
+            }
+            val body = label("Paid 45 EGP", "تم خصم ٤٥ جنيه")
+            assertTrue(paste.config[SemanticsActions.SetText].action!!.invoke(AnnotatedString(body)))
+            click(label("Review", "مراجعة"))
+            waitFor("Pasted payment") {
+                it.config.getOrNull(SemanticsProperties.Text)?.any { t -> body in t.text } == true
+            }
+            runBlocking {
+                val pasted = app.ledger.rows.list("sms").map { it.read<Notice>() }.single { it.body == body }
+                assertEquals("Bank-EG", pasted.sender)
+                assertEquals(key, pasted.wallet)
+                assertEquals("review", pasted.status)
                 assertEquals(-10500L, app.ledger.balance(key, Long.MAX_VALUE))
             }
         }

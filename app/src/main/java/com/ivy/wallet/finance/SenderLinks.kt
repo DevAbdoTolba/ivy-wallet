@@ -11,16 +11,51 @@ import kotlinx.serialization.Serializable
 @Serializable
 internal data class SenderLink(val wallet: String, val automatic: Boolean = false)
 
+// Group display variants without using a normalized sender as an authorization or message ID.
+internal fun String.senderKey(): String = buildString {
+    for (c in this@senderKey) {
+        when (c.category) {
+            CharCategory.FORMAT, CharCategory.CONTROL -> continue
+            CharCategory.DASH_PUNCTUATION -> append('-')
+            else -> append(c)
+        }
+    }
+}.trim().lowercase()
+
+internal fun Iterable<String>.senderChoices(): List<String> =
+    filter { it.senderKey().isNotEmpty() }.distinctBy { it.senderKey() }
+
+internal fun Map<String, SenderLink>.variants(sender: String): Map<String, SenderLink> {
+    val key = sender.senderKey()
+    return filterKeys { it.senderKey() == key }
+}
+
+internal fun Map<String, SenderLink>.walletFor(sender: String): String? =
+    variants(sender).values.map { it.wallet }.distinct().singleOrNull()
+
+private suspend fun Ledger.clearVariants(sender: String, keep: String? = null) {
+    val key = sender.senderKey()
+    for (kind in listOf("link", "sender", "scan")) {
+        rows.list(kind).filter { it.id != keep && it.id.senderKey() == key }.forEach {
+            rows.remove(kind, it.id)
+        }
+    }
+}
+
 internal suspend fun Ledger.connect(
     sender: String,
     wallet: String,
     watching: Boolean,
-    now: Long = System.currentTimeMillis()
+    now: Long = System.currentTimeMillis(),
+    confirmMove: Boolean = false
 ) = db.withTransaction {
-    require(sender.isNotBlank() && sender == sender.trim())
+    require(sender.senderKey().isNotBlank() && sender == sender.trim())
     code(wallet)
     val old = load<SenderLink>("link", sender)
-    if (old?.wallet != wallet) {
+    val matches = rows.list("link").of<SenderLink>("link").variants(sender)
+    require(confirmMove || matches.none { it.key != sender && it.value.wallet != wallet })
+    clearVariants(sender, keep = sender)
+    if (old?.wallet != wallet || matches.size > 1) {
         save("link", sender, SenderLink(wallet))
         rows.remove("sender", sender)
         rows.remove("scan", sender)
@@ -30,9 +65,7 @@ internal suspend fun Ledger.connect(
 }
 
 internal suspend fun Ledger.disconnect(sender: String) = db.withTransaction {
-    rows.remove("sender", sender)
-    rows.remove("link", sender)
-    rows.remove("scan", sender)
+    clearVariants(sender)
     // Keep old rules and transactions. Unlinked senders are never scanned.
 }
 
@@ -43,11 +76,15 @@ internal suspend fun Ledger.ignore(sms: Notice) = db.withTransaction {
 }
 
 /** Only sender names are read here. Text is queried separately for an exact selected address. */
-internal suspend fun recentSenders(context: Context): List<String> = withContext(Dispatchers.IO) {
+internal suspend fun recentSenders(context: Context, since: Long = 0L): List<String> = withContext(Dispatchers.IO) {
     val addresses = linkedSetOf<String>()
     context.contentResolver.query(
-        Telephony.Sms.Inbox.CONTENT_URI, arrayOf("address"), null, null, "date DESC"
-    )?.use { cursor ->
+        Telephony.Sms.Inbox.CONTENT_URI,
+        arrayOf("address"),
+        if (since > 0L) "date >= ?" else null,
+        if (since > 0L) arrayOf(since.toString()) else null,
+        "date DESC"
+    ).let { checkNotNull(it) }.use { cursor ->
         while (cursor.moveToNext()) {
             cursor.getString(0)?.takeIf { it.isNotBlank() }?.let(addresses::add)
         }

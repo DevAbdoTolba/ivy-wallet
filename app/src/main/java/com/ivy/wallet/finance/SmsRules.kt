@@ -35,7 +35,9 @@ internal data class Parsed(
     val merchant: String, val date: String
 )
 internal val fields = listOf("amount", "fee", "balance", "ref", "merchant", "date", "other")
-private val marker = Regex("\\{([a-z]+)}")
+// Android uses ICU, which rejects an unmatched closing brace even though the JDK accepts it.
+// Keep template parsing out of the startup path for inbox filtering and manual paste.
+private val marker by lazy { Regex("\\{([a-z]+)\\}") }
 private const val NUMBER = "(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(?:\\.[0-9]+)?"
 private fun clean(s: String) = s.normalized().replace(Regex("\\s+"), " ")
 internal fun Rule.parse(body: String, currency: String): Parsed? = runCatching {
@@ -85,6 +87,8 @@ internal data class Checkpoint(
     val state: String = "pending", val transaction: String? = null
 )
 
-internal fun blocked(body: String) = Regex(
+private val securityCode = Regex(
     "(?i)\\b(OTP|PIN|passcode|password)\\b|verification code|one.time (code|password)|رمز (التحقق|الدخول|التأكيد)|كلمة (السر|المرور)|رقم سري"
-).containsMatchIn(body)
+)
+
+internal fun blocked(body: String) = securityCode.containsMatchIn(body)

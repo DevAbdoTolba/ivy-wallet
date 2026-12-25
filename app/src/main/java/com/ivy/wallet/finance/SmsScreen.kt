@@ -32,6 +32,7 @@ import com.ivy.wallet.ui.theme.components.IvyIcon
 import com.ivy.wallet.ui.theme.components.IvySwitch
 import java.time.LocalDate
 import java.time.ZoneId
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -44,8 +45,11 @@ internal fun smsStatus(data: List<com.ivy.data.db.FinanceRow>): Map<String, Wall
         .map { it.read<Notice>() }.groupingBy { it.wallet ?: links[it.sender]?.wallet }.eachCount()
     val linked = links.keys.groupBy { links.getValue(it).wallet }
     return (linked.keys + pending.keys.filterNotNull()).associateWith { id ->
-        val names = linked[id].orEmpty()
-        WalletStatus(names, names.count { it in active }, pending[id] ?: 0)
+        val names = linked[id].orEmpty().senderChoices()
+        val watching = names.count { sender ->
+            links.walletFor(sender) != null && active.any { it.senderKey() == sender.senderKey() }
+        }
+        WalletStatus(names, watching, pending[id] ?: 0)
     }
 }
 
@@ -130,21 +134,22 @@ internal fun Panel.SenderPicker(initial: String) {
             notify(t("Choose a wallet first", "اختر محفظة أولاً"))
             return
         }
-        if (linked[sender]?.wallet?.let { it != wallet } == true && moved != sender) {
+        if (linked.variants(sender).values.any { it.wallet != wallet } && moved != sender) {
             moved = sender
             return
         }
+        val confirmed = moved == sender
         moved = ""
         runTask(done = {
             scheduleScan(app)
             back()
             go("vendor/" + Uri.encode(sender))
-        }) { ledger.connect(sender, wallet, watching = true) }
+        }) { ledger.connect(sender, wallet, watching = true, confirmMove = confirmed) }
     }
     if (moved.isNotEmpty()) {
         AlertDialog(onDismissRequest = { moved = "" },
             title = { Text(t("Move sender?", "نقل المرسل؟")) },
-            text = { Text(moved + " · " + walletName(linked[moved]?.wallet.orEmpty()) + " → " + walletName(wallet) +
+            text = { Text(moved + " · " + senderWallets(moved) + " → " + walletName(wallet) +
                 "\n" + t("Previous records stay in place. New messages will need review.",
                     "لن تتغير المعاملات السابقة. ستحتاج الرسائل الجديدة إلى مراجعة.")) },
             confirmButton = { TextButton({ connect(moved) }) { Text(t("Move", "نقل")) } },
@@ -159,24 +164,39 @@ internal fun Panel.SenderPicker(initial: String) {
     Field(t("Find or enter a sender", "ابحث عن المرسل أو اكتب اسمه"), input) { input = it; limit = 12 }
     Caption(if (canRead()) t("Choose a sender. You approve each payment.", "اختر المرسل. تراجع كل دفعة قبل تسجيلها.")
         else t("Enter the name exactly as it appears in SMS.", "اكتب اسم المرسل كما يظهر في الرسائل."))
+    var failed by remember { mutableStateOf(false) }
     LaunchedEffect(attempt) {
-        names = if (canRead()) runCatching { recentSenders(app) }.getOrDefault(emptyList()) else emptyList()
+        failed = false
+        names = try {
+            if (canRead()) recentSenders(app) else emptyList()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            failed = true
+            emptyList()
+        }
     }
+    if (failed) InboxError { attempt++ }
     if (!canRead() && input.isBlank()) {
         TextButton({ go("paste/") }) { Text(t("Paste a message instead", "لصق رسالة يدوياً")) }
     }
-    val matches = names.orEmpty().filter { it.contains(input.trim(), true) }
-    if (input.isNotBlank() && input.trim() !in matches.take(limit)) {
+    val query = input.senderKey()
+    val choices = remember(names, linked) { (linked.keys + names.orEmpty()).senderChoices() }
+    val matches = remember(choices, query) { choices.filter { it.senderKey().contains(query) } }
+    if (query.isNotEmpty() && matches.none { it.senderKey() == query }) {
         Action(t("Link ", "ربط ") + input.trim(), enabled) { connect(input) }
     }
     if (names == null) LinearProgressIndicator(Modifier.fillMaxWidth())
     matches.take(limit).forEach { sender ->
-        val old = linked[sender]
-        OptionRow(R.drawable.ic_vue_messages_device_msg, sender, old?.let { walletName(it.wallet) }.orEmpty(),
-            if (old?.wallet == wallet) "✓" else "+") { connect(sender) }
+        val old = linked.walletFor(sender)
+        OptionRow(R.drawable.ic_vue_messages_device_msg, sender.trim(), senderWallets(sender),
+            if (old == wallet) "✓" else "+") { connect(sender) }
     }
     if (matches.size > limit) TextButton({ limit += 20 }) { Text(t("More", "المزيد")) }
 }
+
+private fun Panel.senderWallets(sender: String) =
+    links.variants(sender).values.map { walletName(it.wallet) }.distinct().joinToString(" · ")
 
 @Composable
 internal fun Panel.SmsScreen(wallet: String) {
@@ -185,7 +205,9 @@ internal fun Panel.SmsScreen(wallet: String) {
     val messages = remember(rows, wallet) {
         notices.forWallet(wallet, linked)
     }
-    val senders = (linked.keys + active.keys).filter { wallet.isBlank() || linked[it]?.wallet == wallet }
+    val senders = (linked.keys + active.keys).senderChoices().filter { sender ->
+        wallet.isBlank() || linked.variants(sender).values.any { it.wallet == wallet }
+    }
     val checks = remember(rows, wallet) {
         rows.of<Checkpoint>("check").values.filter { wallet.isBlank() || it.wallet == wallet }.sortedByDescending { it.time }
     }
@@ -200,9 +222,9 @@ internal fun Panel.SmsScreen(wallet: String) {
     val canScan = remember(permissions) { canRead() }
     senders.forEach { sender ->
         val link = linked[sender]
-        val count = messages.count { it.sender == sender && it.status == "review" }
+        val count = messages.count { it.sender.senderKey() == sender.senderKey() && it.status == "review" }
         val status = when {
-            link == null -> t("Choose wallet", "اختر المحفظة")
+            link == null || linked.walletFor(sender) == null -> t("Choose wallet", "اختر المحفظة")
             sender !in active -> t("Paused", "متوقف")
             !canScan -> t("Permission needed", "يلزم الإذن")
             !live() -> t("On app open", "عند فتح التطبيق")
@@ -210,7 +232,7 @@ internal fun Panel.SmsScreen(wallet: String) {
             else -> t("Watching · Review first", "نشط · مراجعة أولاً")
         }
         OptionRow(R.drawable.ic_vue_messages_msg_text, sender,
-            listOfNotNull(link?.let { walletName(it.wallet) }, status).joinToString(" · "),
+            listOfNotNull(link?.let { senderWallets(sender) }, status).joinToString(" · "),
             if (count > 0) count.toString() else "") { go("vendor/" + Uri.encode(sender)) }
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -222,17 +244,26 @@ internal fun Panel.SmsScreen(wallet: String) {
 
 @Composable
 internal fun Panel.SenderScreen(id: String) {
-    val sender = Uri.decode(id)
-    val link = links[sender]
-    val active = rows.any { it.kind == "sender" && it.id == sender }
+    val address = Uri.decode(id)
+    val key = address.senderKey()
+    val variants = links.variants(address)
+    val sender = variants.keys.firstOrNull() ?: address
+    val conflict = variants.isNotEmpty() && variants.walletFor(sender) == null
+    val link = variants[sender]?.takeUnless { conflict }
+    val active = !conflict && rows.any { it.kind == "sender" && it.id.senderKey() == key }
     val scan = rows.find { it.kind == "scan" && it.id == sender }?.read<Long>()
-    val rules = remember(rows, sender) { rows.of<Rule>("rule").values.filter { it.sender == sender } }
-    val messages = remember(rows, sender) { notices.filter { it.sender == sender } }
+    val rules = remember(rows, sender) { rows.of<Rule>("rule").values.filter { it.sender.senderKey() == key } }
+    val messages = remember(rows, sender) { notices.filter { it.sender.senderKey() == key } }
     var wallet by rememberSaveable(link?.wallet) { mutableStateOf(link?.wallet.orEmpty()) }
+    if (conflict) {
+        Section(senderWallets(sender))
+        Caption(t("Monitoring paused. Choose one wallet for future messages.",
+            "توقفت المتابعة. اختر محفظة واحدة للرسائل الجديدة."))
+    }
     Wallet(wallet) { wallet = it }
     if (wallet != link?.wallet && wallet.isNotEmpty()) {
         Action(t("Link to ", "ربط مع ") + walletName(wallet)) {
-            runTask(done = { scheduleScan(app) }) { ledger.connect(sender, wallet, true) }
+            runTask(done = { scheduleScan(app) }) { ledger.connect(sender, wallet, true, confirmMove = true) }
         }
         Caption(t("This changes future messages only. Review first will be on.",
             "سيؤثر الربط على الرسائل الجديدة فقط مع تفعيل المراجعة."))
@@ -246,10 +277,15 @@ internal fun Panel.SenderScreen(id: String) {
         scan == null -> t("Waiting for the first scan", "بانتظار أول فحص")
         else -> t("Last checked · ", "آخر فحص · ") + dateText(scan)
     }
-    Toggle(t("Watch new messages", "متابعة الرسائل الجديدة"), active, status) { enabled ->
-        runTask(done = { if (enabled) scheduleScan(app) }) {
-            if (enabled) connectOrResume(sender, link)
-            else ledger.rows.remove("sender", sender)
+    if (!conflict) {
+        Toggle(t("Watch new messages", "متابعة الرسائل الجديدة"), active, status) { enabled ->
+            runTask(done = { if (enabled) scheduleScan(app) }) {
+                when {
+                    link != null -> ledger.connect(sender, link.wallet, enabled)
+                    enabled -> ledger.save("sender", sender, System.currentTimeMillis())
+                    else -> ledger.rows.remove("sender", sender)
+                }
+            }
         }
     }
     if (link != null) {
@@ -259,10 +295,12 @@ internal fun Panel.SenderScreen(id: String) {
             runTask { ledger.save("link", sender, link.copy(automatic = enabled)) }
         }
     }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        if (read) TextButton({ go("history/$id") }) { Text(t("Older SMS", "رسائل سابقة")) }
-        TextButton({ go("paste/$id") }) { Text(t("Paste SMS", "لصق رسالة")) }
-        if (active && read) TextButton({ scheduleScan(app) }) { Text(t("Scan now", "فحص الآن")) }
+    if (!conflict) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            if (read) TextButton({ go("history/$id") }) { Text(t("Older SMS", "رسائل سابقة")) }
+            TextButton({ go("paste/$id") }) { Text(t("Paste SMS", "لصق رسالة")) }
+            if (active && read) TextButton({ scheduleScan(app) }) { Text(t("Scan now", "فحص الآن")) }
+        }
     }
     val keys = remember(messages) { messages.map { it.key }.toSet() }
     InboxMessages(messages, remember(rows, keys) { rows.of<Checkpoint>("check").values.filter { it.source in keys }.sortedByDescending { it.time } })
@@ -280,9 +318,10 @@ internal fun Panel.SenderScreen(id: String) {
         dismissButton = { TextButton({ remove = false }) { Text(t("Cancel", "رجوع")) } })
 }
 
-private suspend fun Panel.connectOrResume(sender: String, link: SenderLink?) {
-    if (link != null) ledger.connect(sender, link.wallet, true)
-    else ledger.save("sender", sender, System.currentTimeMillis())
+@Composable
+private fun Panel.InboxError(retry: () -> Unit) {
+    Caption(t("Couldn’t load the SMS inbox.", "تعذر تحميل الرسائل."))
+    TextButton(retry) { Text(t("Try again", "إعادة المحاولة")) }
 }
 
 @Composable
@@ -298,8 +337,16 @@ internal fun Panel.HistoryScreen(id: String) {
         period = it; preview = null
     }
     if (period == "date") Field("YYYY-MM-DD", date) { date = it; preview = null }
-    val range = period to date
-    LaunchedEffect(range) {
+    var attempt by remember { mutableIntStateOf(0) }
+    var denied by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
+    var imported by remember { mutableIntStateOf(0) }
+    PermissionRow { attempt++ }
+    LaunchedEffect(sender, period, date, attempt) {
+        preview = null
+        denied = !canRead()
+        failed = false
+        if (denied) return@LaunchedEffect
         val since = when (period) {
             "all" -> 0L
             "date" -> runCatching { LocalDate.parse(date.normalized()) }.getOrNull()?.atStartOfDay(ZoneId.systemDefault())
@@ -307,15 +354,34 @@ internal fun Panel.HistoryScreen(id: String) {
             else -> LocalDate.now().minusDays(period.toLong()).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
         }
         val known = rows.filter { it.kind == "sms" }.map { it.id }.toSet()
-        preview = runCatching { inbox(app, sender, since, true).filter { it.key !in known } }.getOrElse {
-            notify(t("Check SMS permission", "تحقق من إذن الرسائل"))
-            emptyList()
+        try {
+            val batch = inbox(app, sender, since, true)
+            val unseen = withContext(Dispatchers.Default) { batch.filterNot { it.key in known } }
+            imported = batch.size - unseen.size
+            preview = unseen
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: SecurityException) {
+            denied = true
+        } catch (_: Exception) {
+            failed = true
         }
     }
-    if (preview == null && period != "date") LinearProgressIndicator(Modifier.fillMaxWidth())
+    when {
+        denied -> {
+            Caption(t("Android blocked inbox access.", "منع أندرويد الوصول إلى الرسائل."))
+            TextButton({ attempt++ }) { Text(t("Try again", "إعادة المحاولة")) }
+        }
+        failed -> InboxError { attempt++ }
+        preview == null && period != "date" -> LinearProgressIndicator(Modifier.fillMaxWidth())
+    }
+    if (preview != null && imported > 0) {
+        Caption(t("Already in Ivy", "موجودة في آيفي") + " · " + imported)
+    }
     preview?.let { batch ->
-        if (batch.isEmpty()) Caption(t("No new messages in this period", "لا توجد رسائل جديدة في هذه الفترة"))
-        else {
+        if (batch.isEmpty()) {
+            if (imported == 0) Caption(t("No new messages in this period", "لا توجد رسائل جديدة في هذه الفترة"))
+        } else {
             Action(t("Import for review", "استيراد للمراجعة") + " · " + batch.size, !busy) {
                 runTask(done = back) { withContext(Dispatchers.IO) { batch.forEach { ledger.queue(it) } } }
             }
@@ -332,7 +398,8 @@ internal fun Panel.HistoryScreen(id: String) {
 internal suspend fun Ledger.queue(msg: Notice) = db.withTransaction {
     require(!blocked(msg.body))
     if (rows.get("sms", msg.key) == null) {
-        save("sms", msg.key, msg.copy(wallet = load<SenderLink>("link", msg.sender)?.wallet))
+        val wallet = rows.list("link").of<SenderLink>("link").walletFor(msg.sender)
+        save("sms", msg.key, msg.copy(wallet = wallet))
     }
 }
 
@@ -343,8 +410,9 @@ internal fun Panel.PasteScreen(id: String) {
     if (id.isEmpty()) Field(t("Sender", "المرسل"), sender) { sender = it }
     else Section(sender)
     Field(t("Paste a transaction message", "الصق رسالة معاملة"), body, multiline = true) { body = it }
-    if (blocked(body)) Caption(t("Security codes are excluded", "لا تُسجل رموز الأمان"))
-    Action(t("Review", "مراجعة"), body.isNotBlank() && sender.isNotBlank() && !blocked(body)) {
+    val excluded = remember(body) { blocked(body) }
+    if (excluded) Caption(t("Security codes are excluded", "لا تُسجل رموز الأمان"))
+    Action(t("Review", "مراجعة"), body.isNotBlank() && sender.senderKey().isNotEmpty() && !excluded) {
         val msg = Notice(sender.trim(), body, System.currentTimeMillis())
         runTask(done = { back(); go("teach/" + msg.key) }) { ledger.queue(msg) }
     }

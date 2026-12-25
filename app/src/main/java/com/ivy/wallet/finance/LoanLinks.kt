@@ -4,15 +4,17 @@ import androidx.compose.foundation.layout.BoxWithConstraintsScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.room.withTransaction
 import com.ivy.base.model.TransactionType
+import com.ivy.data.model.Category
 import com.ivy.data.model.LoanType
 import com.ivy.data.repository.mapper.CategoryMapper
 import com.ivy.legacy.data.AppBaseData
@@ -87,18 +89,19 @@ internal fun Panel.MovementCard(tx: String, open: () -> Unit) {
         Caption(t("Transaction unavailable", "المعاملة غير متاحة"))
         return
     }
-    val categories by produceState(emptyList<com.ivy.data.model.Category>(), source.categoryId) {
-        if (source.categoryId != null) {
-            value = with(CategoryMapper()) {
-                db.categoryDao.findAll().filter { it.id == source.categoryId }.mapNotNull { it.toDomain().getOrNull() }
-            }
+    val categoryId = source.categoryId
+    var category by remember(categoryId) { mutableStateOf<Category?>(null) }
+    LaunchedEffect(categoryId) {
+        if (categoryId != null) {
+            val row = db.categoryDao.findById(categoryId)
+            category = with(CategoryMapper()) { row?.toDomain()?.getOrNull() }
         }
     }
     TransactionCard(
         baseData = AppBaseData(
             base,
             accounts.map { it.toLegacyDomain() }.toImmutableList(),
-            categories.toImmutableList()
+            listOfNotNull(category).toImmutableList()
         ),
         transaction = source.toLegacyDomain(),
         shouldShowAccountSpecificColorInTransactions = true,

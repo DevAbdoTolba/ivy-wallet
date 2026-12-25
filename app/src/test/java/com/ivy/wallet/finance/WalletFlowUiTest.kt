@@ -241,6 +241,7 @@ class WalletFlowUiTest {
             val rice = label("Rice", "رز")
             val sandwich = label("Sandwich", "سندوتش")
             item(rice, label("150", "١٥٠"))
+            visible(label("Left · 250.00", "المتبقي · 250.00"))
             click(label("Add", "أضافة"))
             visible(rice)
             visible(label("Unassigned · 250.00", "غير موزع · 250.00"))
@@ -331,7 +332,24 @@ class WalletFlowUiTest {
             settle()
             click(addItems)
             val tea = label("Tea", "شاي")
-            item(tea, label("12.50", "١٢٫٥٠"))
+            item(tea, "")
+            fun priceField() = waitFor("Editable price") {
+                it.config.getOrNull(SemanticsProperties.ImeAction) == androidx.compose.ui.text.input.ImeAction.Done &&
+                    it.config.getOrNull(SemanticsActions.InsertTextAtCursor) != null
+            }
+            fun nextField() = waitFor("Item name") {
+                it.config.getOrNull(SemanticsProperties.ImeAction) == androidx.compose.ui.text.input.ImeAction.Next
+            }
+            assertTrue(nextField().config[SemanticsActions.OnImeAction].action!!.invoke())
+            settle()
+            val digits = label("12.50", "١٢٫٥٠")
+            digits.forEachIndexed { index, digit ->
+                assertTrue(priceField().config[SemanticsActions.InsertTextAtCursor].action!!(AnnotatedString("$digit")))
+                val expected = digits.take(index + 1)
+                waitFor(expected) { it.config.getOrNull(SemanticsProperties.EditableText)?.text == expected }
+            }
+            visible(label("Total · 12.50 EGP", "الإجمالي · 12.50 EGP"))
+            runBlocking { assertTrue(app.ledger.rows.list("receipt").isEmpty()) }
             val confirm = waitFor("Save item") {
                 it.config.getOrNull(SemanticsProperties.TestTag) == "save_item"
             }
@@ -348,14 +366,45 @@ class WalletFlowUiTest {
             }
             assertTrue(increase.config[SemanticsActions.OnClick].action!!.invoke())
             visible(label("Qty × 2", "العدد × 2"))
+            visible("2 × 12.50 = 25.00 EGP")
+            visible(label("Total · 25.00 EGP", "الإجمالي · 25.00 EGP"))
+            runBlocking {
+                val receipt = app.ledger.rows.list("receipt").single().read<Receipt>()
+                assertEquals(1250L, receipt.lines.single().amount)
+            }
             val update = waitFor("Update item") {
                 it.config.getOrNull(SemanticsProperties.TestTag) == "save_item"
             }
             assertTrue(update.config[SemanticsActions.OnClick].action!!.invoke())
             visible(label("Total · 25.00 EGP", "الإجمالي · 25.00 EGP"))
+            settle()
+            visible(tea)
             runBlocking {
                 val receipt = app.ledger.rows.list("receipt").single().read<Receipt>()
                 assertEquals(2, receipt.lines.single().quantity)
+                assertEquals(0L, app.ledger.balance(key, Long.MAX_VALUE))
+                val tx = app.ledger.rows.list("receipt").single().id
+                val fruit = Line(label("Bananas", "موز"), 600, 3)
+                app.ledger.save("receipt", tx, receipt.copy(lines = listOf(fruit), printedTotal = 30000))
+            }
+            visible(label("Left · 282.00", "المتبقي · 282.00"))
+            click(label("Bananas", "موز"))
+            settle()
+            assertTrue(nextField().config[SemanticsActions.OnImeAction].action!!.invoke())
+            settle()
+            assertEquals("6", priceField().config[SemanticsProperties.EditableText].text)
+            val zero = label("0", "٠")
+            assertTrue(priceField().config[SemanticsActions.InsertTextAtCursor].action!!(AnnotatedString(zero)))
+            visible("3 × 60.00 = 180.00 EGP")
+            visible(label("Left · 120.00", "المتبقي · 120.00"))
+            assertTrue(priceField().config[SemanticsActions.SetText].action!!(AnnotatedString(label("101", "١٠١"))))
+            visible(label("Over · 3.00", "زيادة · 3.00"))
+            assertTrue(priceField().config[SemanticsActions.SetText].action!!(AnnotatedString(label("100", "١٠٠"))))
+            visible(label("Matched", "متطابق"))
+            assertTrue(priceField().config[SemanticsActions.OnImeAction].action!!.invoke())
+            visible(label("Bananas", "موز"))
+            runBlocking {
+                assertEquals(30000L, app.ledger.rows.list("receipt").single().read<Receipt>().lines.single().amount)
                 assertEquals(0L, app.ledger.balance(key, Long.MAX_VALUE))
             }
         } else {

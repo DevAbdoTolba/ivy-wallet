@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.BasicTextField
@@ -53,6 +54,7 @@ fun IvyNameTextField(
     ),
     focusRequester: FocusRequester = remember { FocusRequester() },
     keyboardActions: KeyboardActions? = null,
+    singleLine: Boolean = false,
     onValueChanged: (TextFieldValue) -> Unit
 ) {
     Column {
@@ -77,6 +79,7 @@ fun IvyNameTextField(
             val view = LocalView.current
             BasicTextField(
                 modifier = Modifier
+                    .then(if (singleLine) Modifier.fillMaxWidth() else Modifier)
                     .testTag("base_input")
                     .focusRequester(focusRequester),
                 value = value,
@@ -86,7 +89,7 @@ fun IvyNameTextField(
                     fontWeight = FontWeight.ExtraBold,
                     textAlign = TextAlign.Start
                 ),
-                singleLine = false,
+                singleLine = singleLine,
                 cursorBrush = SolidColor(UI.colors.pureInverse),
                 visualTransformation = visualTransformation,
                 keyboardOptions = keyboardOptions,

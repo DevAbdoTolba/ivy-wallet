@@ -15,6 +15,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.room.withTransaction
 import com.ivy.design.l0_system.UI
@@ -67,25 +69,40 @@ internal fun BoxWithConstraintsScope.ItemSheet(panel: Panel, book: LoanBook, ite
     val paid = panel.payments.values.flatMap { it.allocations }.filter { it.loan == loan }
         .groupBy { it.part }.mapValues { (_, values) -> values.map { it.amount }.total() }
     val budget = ItemBudget(before, paid, current, book.first.name)
-    var name by rememberSaveable { mutableStateOf(current?.title.orEmpty()) }
-    var price by rememberSaveable { mutableStateOf(current?.amount?.show(book.currency).orEmpty()) }
-    val amount = price.toMinorOrZero(book.currency)
-    val valid = name.isNotBlank() && amount in budget.minimum.coerceAtLeast(1L)..budget.maximum && !panel.busy
+    val name = rememberItemText(current?.title.orEmpty())
+    val price = rememberItemText(current?.amount?.editPrice(book.currency).orEmpty())
+    val amount = price.value.text.itemPrice(book.currency) ?: 0L
+    fun validPrice(value: Long) = name.value.text.isNotBlank() && !panel.busy &&
+        value in budget.minimum.coerceAtLeast(1L)..budget.maximum
     fun save(value: Long) {
-        val (items, rest) = budget.update(name, value)
+        val (items, rest) = budget.update(name.value.text, value)
         panel.runTask(done = close) { panel.ledger.saveItems(loan, before, items, rest) }
+    }
+    val submit: () -> Unit = {
+        price.value.text.itemPrice(book.currency)?.takeIf { validPrice(it) }?.let { save(it) }
     }
     LoanSheet(
         title = if (current == null) panel.t("Add item", "إضافة بند") else panel.t("Edit item", "تعديل البند"),
         close = close,
-        primary = { ModalAddSave(item = current, enabled = valid) { save(amount) } }
+        primary = { ModalAddSave(item = current, enabled = validPrice(amount)) { submit() } }
     ) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp)) {
-            ItemFields(panel, book.currency, name, price, { name = it }, { price = it }) {
-                if (valid) save(amount)
+            if (price.value.text.isNotBlank()) {
+                when {
+                    amount == 0L -> Text(panel.t("Check the price", "راجع السعر"), style = UI.typo.c.style(Red))
+                    amount < budget.minimum -> Text(
+                        panel.t("Below paid amount", "أقل من المدفوع"),
+                        style = UI.typo.c.style(Red)
+                    )
+                    else -> panel.Remaining(budget.maximum - amount, book.currency)
+                }
             }
+            ItemFields(panel, book.currency, name, price, submit)
             Row(Modifier.fillMaxWidth()) {
-                TextButton({ price = budget.maximum.show(book.currency) }) {
+                TextButton({
+                    val max = budget.maximum.editPrice(book.currency)
+                    price.value = TextFieldValue(max, TextRange(max.length))
+                }) {
                     val available = panel.t("Available", "المتاح") + " · " + budget.maximum.show(book.currency)
                     Text(
                         available,

@@ -145,8 +145,13 @@ internal fun Panel.ReceiptScreen(tx: String) {
         }
     }
     val active = receipt.lines.find { it.id == editing }
-    receipt.lines.forEach { line -> ItemRow(line, currency) { editing = line.id } }
-    ItemEditor(currency, active, cancel = { editing = null }) { line, finish ->
+    receipt.lines.filterNot { it == active }.forEach { line -> ItemRow(line, currency) { editing = line.id } }
+    val transactionAmount = source?.amount?.units(currency)?.let { Math.abs(it) }
+    val target = receipt.printedTotal ?: transactionAmount
+    if (target != null && target != transactionAmount) {
+        Caption(t("Printed total · ", "الإجمالي المكتوب · ") + target.show(currency) + " " + currency)
+    }
+    ItemEditor(currency, receipt.lines, active, target, cancel = { editing = null }) { line, finish ->
         val items = if (active == null) receipt.lines + line else receipt.lines.map { if (it.id == editing) line else it }
         runTask(done = finish) {
             items.map { it.amount }.total()
@@ -156,13 +161,6 @@ internal fun Panel.ReceiptScreen(tx: String) {
     if (active != null) TextButton({
         runTask(done = { editing = null }) { ledger.save("receipt", tx, receipt.copy(lines = receipt.lines - active)) }
     }) { Text(t("Remove", "حذف")) }
-    if (receipt.lines.isNotEmpty()) {
-        val total = receipt.lines.map { it.amount }.total()
-        Section(t("Total · ", "الإجمالي · ") + total.show(currency) + " " + currency)
-        if (receipt.printedTotal != null && receipt.printedTotal != total) {
-            Text(t("Difference ", "الفرق ") + (receipt.printedTotal - total).show(currency), color = MaterialTheme.colorScheme.error)
-        }
-    }
     if (linked == null) {
         if (source == null) Text(t("Save the transaction before starting a group to avoid a second wallet payment.",
             "احفظ المعاملة أولاً قبل بدء المجموعة لتجنب تكرار الدفع."))

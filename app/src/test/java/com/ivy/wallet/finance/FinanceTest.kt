@@ -45,6 +45,34 @@ class FinanceTest {
         }
     }
 
+    @Test fun editablePriceKeepsAllTheDigits() {
+        assertEquals("6", 600L.editPrice("EGP"))
+        assertEquals("60", 6000L.editPrice("EGP"))
+        assertEquals(6000L, (600L.editPrice("EGP") + "0").itemPrice("EGP"))
+        assertEquals(12050L, "١٢٠٫٥٠".itemPrice("EGP"))
+        assertEquals(12050L, "120,50".itemPrice("EGP"))
+        assertEquals(1250L, "۱۲٫۵".itemPrice("EGP"))
+        assertEquals(50L, ".5".itemPrice("EGP"))
+        assertEquals(1000L, "10".itemPrice("EGP"))
+        assertEquals("100", 100L.editPrice("JPY"))
+        assertEquals(12345L, "12.345".itemPrice("KWD"))
+        assertNull("12.345".itemPrice("EGP"))
+        assertNull("1.2.3".itemPrice("EGP"))
+        assertNull("0".itemPrice("EGP"))
+    }
+
+    @Test fun liveTotalsReplaceOnlyTheEditedItemAndCountDiscounts() {
+        val bananas = Line("موز", 600, 3)
+        val lines = listOf(bananas, Line("موز", 1000), Line("خصم", -1000))
+        assertEquals(ItemTotals(18000, 18000, 12000), itemTotals(lines, bananas, 6000, 3, 30000))
+        assertEquals(ItemTotals(30000, 30000, 0), itemTotals(lines, bananas, 10000, 3, 30000))
+        assertEquals(ItemTotals(30300, 30300, -300), itemTotals(lines, bananas, 10100, 3, 30000))
+        assertEquals(ItemTotals(-200, 1600, null), itemTotals(lines, null, -100, 2, null))
+        assertNull(itemTotals(lines, null, Long.MAX_VALUE, 2, 30000))
+        assertNull(itemTotals(lines, null, Long.MAX_VALUE, 1, 30000))
+        assertNull(itemTotals(emptyList(), null, -1, 1, Long.MAX_VALUE))
+    }
+
     @Test fun currencyScaleAndDigits() {
         assertEquals(123456L, "١٬٢٣٤٫٥٦".minor("EGP"))
         assertEquals(123L, "۰.۱۲۳".minor("KWD"))

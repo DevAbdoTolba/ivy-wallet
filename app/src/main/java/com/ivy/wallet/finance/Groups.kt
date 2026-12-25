@@ -186,7 +186,8 @@ internal fun Panel.BillScreen(key: String) {
         }
     }
     val active = b.items.find { it.id == edit }
-    ItemEditor(currency, active, cancel = { edit = null }) { line, finish ->
+    val target = b.receipt?.let { rows.of<Receipt>("receipt")[it]?.printedTotal }
+    ItemEditor(currency, b.items, active, target, showSavedTotal = false, cancel = { edit = null }) { line, finish ->
         val items = if (active == null) b.items + line else b.items.map { if (it.id == edit) line else it }
         runTask(done = finish) { ledger.update(b.copy(items = items)) }
     }

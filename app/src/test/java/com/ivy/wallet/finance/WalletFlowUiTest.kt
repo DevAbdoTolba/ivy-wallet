@@ -12,6 +12,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.AnnotatedString
 import com.ivy.base.legacy.Theme
 import com.ivy.data.db.entity.AccountEntity
@@ -56,8 +57,10 @@ import org.robolectric.annotation.Config
 class WalletFlowUiTest {
     private fun View.rootForTests(): RootForTest? {
         if (this is RootForTest) return this
-        if (this is ViewGroup) for (i in 0 until childCount) {
-            getChildAt(i).rootForTests()?.let { return it }
+        if (this is ViewGroup) {
+            for (i in 0 until childCount) {
+                getChildAt(i).rootForTests()?.let { return it }
+            }
         }
         return null
     }
@@ -123,8 +126,11 @@ class WalletFlowUiTest {
                                     if (it == LoanScreenEvent.OnLoanModalDismiss) modal.value = null
                                     if (it == LoanScreenEvent.OnAddLoan) modal.value = LoanModalData(null, "EGP", bank)
                                 }
-                                if (screen is LoanAccountScreen) PersonStatement(screen, state, dispatch)
-                                else WalletLoanList(state, dispatch)
+                                if (screen is LoanAccountScreen) {
+                                    PersonStatement(screen, state, dispatch)
+                                } else {
+                                    WalletLoanList(state, dispatch)
+                                }
                             }
                         }
                     }
@@ -231,14 +237,24 @@ class WalletFlowUiTest {
             runBlocking {
                 val type = if (arabic) LoanType.BORROW else LoanType.LEND
                 val second = CreateLoanData(
-                    name = borrower, amount = 104.0, type = type, color = com.ivy.wallet.ui.theme.Ivy,
-                    icon = null, account = bank, note = fare, dateTime = java.time.LocalDateTime.now().minusDays(1)
+                    name = borrower,
+                    amount = 104.0,
+                    type = type,
+                    color = com.ivy.wallet.ui.theme.Ivy,
+                    icon = null,
+                    account = bank,
+                    note = fare,
+                    dateTime = java.time.LocalDateTime.now().minusDays(1)
                 )
                 app.ledger.addFromIvy(second)
-                app.ledger.addFromIvy(second.copy(
-                    amount = 600.0, type = if (arabic) LoanType.LEND else LoanType.BORROW,
-                    note = label("Books", "كتب"), dateTime = second.dateTime.minusHours(2)
-                ))
+                app.ledger.addFromIvy(
+                    second.copy(
+                        amount = 600.0,
+                        type = if (arabic) LoanType.LEND else LoanType.BORROW,
+                        note = label("Books", "كتب"),
+                        dateTime = second.dateTime.minusHours(2)
+                    )
+                )
             }
             assertTrue(nav.back())
             visible(borrower)
@@ -324,23 +340,37 @@ class WalletFlowUiTest {
             val field = waitFor("Sender") { it.config.getOrNull(SemanticsActions.SetText) != null }
             field.config[SemanticsActions.SetText].action!!.invoke(AnnotatedString("Bank-EG"))
             click(label("Link Bank-EG", "ربط Bank-EG"))
-            waitFor("Monitoring") { it.config.getOrNull(SemanticsProperties.Text)?.any { t -> t.text == label("Watch new messages", "متابعة الرسائل الجديدة") } == true }
+            waitFor("Monitoring") {
+                it.config.getOrNull(SemanticsProperties.Text)?.any { t ->
+                    t.text == label("Watch new messages", "متابعة الرسائل الجديدة")
+                } == true
+            }
             runBlocking {
                 assertEquals(key, app.ledger.load<SenderLink>("link", "Bank-EG")?.wallet)
-                app.ledger.receive(Notice("Bank-EG", label("Paid 30 EGP", "تم خصم ٣٠ جنيه"), System.currentTimeMillis()))
+                app.ledger.receive(
+                    Notice("Bank-EG", label("Paid 30 EGP", "تم خصم ٣٠ جنيه"), System.currentTimeMillis())
+                )
             }
             click(label("Review", "مراجعة"))
             click(label("Confirm & remember", "تأكيد وحفظ القالب"))
-            waitFor("All reviewed") { it.config.getOrNull(SemanticsProperties.Text)?.any { t -> t.text == label("All messages reviewed", "تمت مراجعة جميع الرسائل") } == true }
+            waitFor("All reviewed") {
+                it.config.getOrNull(SemanticsProperties.Text)?.any { t ->
+                    t.text == label("All messages reviewed", "تمت مراجعة جميع الرسائل")
+                } == true
+            }
             runBlocking { assertEquals(-3000L, app.ledger.balance(key, Long.MAX_VALUE)) }
             runBlocking {
-                app.ledger.receive(Notice("Bank-EG", label("Paid 35 EGP", "تم خصم ٣٥ جنيه"), System.currentTimeMillis()))
+                app.ledger.receive(
+                    Notice("Bank-EG", label("Paid 35 EGP", "تم خصم ٣٥ جنيه"), System.currentTimeMillis())
+                )
                 assertEquals(-3000L, app.ledger.balance(key, Long.MAX_VALUE))
             }
             click(label("Confirm", "تأكيد"))
-            waitFor("Confirmed") { it.config.getOrNull(SemanticsProperties.Text)?.any { t ->
-                t.text == label("All messages reviewed", "تمت مراجعة جميع الرسائل")
-            } == true }
+            waitFor("Confirmed") {
+                it.config.getOrNull(SemanticsProperties.Text)?.any { t ->
+                    t.text == label("All messages reviewed", "تمت مراجعة جميع الرسائل")
+                } == true
+            }
             runBlocking { assertEquals(-6500L, app.ledger.balance(key, Long.MAX_VALUE)) }
 
             val monitor = label("Watch new messages", "متابعة الرسائل الجديدة")
@@ -348,7 +378,7 @@ class WalletFlowUiTest {
                 waitFor(text) { node ->
                     node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == text } == true &&
                         node.config.getOrNull(SemanticsProperties.ToggleableState) ==
-                        if (enabled) androidx.compose.ui.state.ToggleableState.On else androidx.compose.ui.state.ToggleableState.Off
+                        if (enabled) ToggleableState.On else ToggleableState.Off
                 }
             }
             click(monitor)
@@ -362,7 +392,9 @@ class WalletFlowUiTest {
             click(automatic)
             waitForToggle(automatic, true)
             runBlocking {
-                app.ledger.receive(Notice("Bank-EG", label("Paid 40 EGP", "تم خصم ٤٠ جنيه"), System.currentTimeMillis()))
+                app.ledger.receive(
+                    Notice("Bank-EG", label("Paid 40 EGP", "تم خصم ٤٠ جنيه"), System.currentTimeMillis())
+                )
                 assertEquals(-10500L, app.ledger.balance(key, Long.MAX_VALUE))
             }
         }

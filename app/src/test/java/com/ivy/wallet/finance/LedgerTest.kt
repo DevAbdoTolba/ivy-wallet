@@ -16,7 +16,10 @@ import com.ivy.data.model.LoanType
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.encodeToString
 import org.junit.After
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -35,8 +38,12 @@ class LedgerTest {
     private val now = System.currentTimeMillis()
 
     @Before fun setup() = runBlocking {
-        ledger = Ledger(Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(),
-            IvyRoomDatabase::class.java).allowMainThreadQueries().build())
+        ledger = Ledger(
+            Room.inMemoryDatabaseBuilder(
+                RuntimeEnvironment.getApplication(),
+                IvyRoomDatabase::class.java
+            ).allowMainThreadQueries().build()
+        )
         db.writeSettingsDao.save(SettingsEntity(Theme.LIGHT, "EGP", 0.0, "test"))
         db.writeAccountDao.save(AccountEntity("Wallet", "EGP", 0, id = wallet.uuid()))
         db.writeAccountDao.save(AccountEntity("Cash", "EGP", 0, id = other.uuid()))
@@ -62,9 +69,14 @@ class LedgerTest {
             assertEquals(2, debits.size)
             assertEquals(87800L, ledger.balance(account, Long.MAX_VALUE))
             assertNull(ledger.load<Checkpoint>("check", message.key))
-            val bill = Bill("Dinner", account, "EGP", people = listOf(ME, who.id),
+            val bill = Bill(
+                "Dinner",
+                account,
+                "EGP",
+                people = listOf(ME, who.id),
                 items = listOf(Line("Dinner", 12000)),
-                paid = listOf(Movement(ME, SHOP, 12000, debits.first()), Movement(who.id, ME, 4000)))
+                paid = listOf(Movement(ME, SHOP, 12000, debits.first()), Movement(who.id, ME, 4000))
+            )
             ledger.update(bill)
             ledger.close(requireNotNull(ledger.load<Bill>("bill", bill.id)))
             assertEquals(91800L, ledger.balance(account, Long.MAX_VALUE))
@@ -90,7 +102,9 @@ class LedgerTest {
         assertEquals(2, db.loanRecordDao.findAll().size)
         assertEquals(-85000L, ledger.balance(wallet, Long.MAX_VALUE))
         assertTrue(runCatching { ledger.pay(wallet, who.id, amounts, tx) }.isFailure)
-        assertTrue(runCatching { ledger.pay(wallet, who.id, listOf(Allocation(x, a.id, 95000)), replacing = tx) }.isFailure)
+        assertTrue(
+            runCatching { ledger.pay(wallet, who.id, listOf(Allocation(x, a.id, 95000)), replacing = tx) }.isFailure
+        )
         assertEquals(2, db.loanRecordDao.findAll().size)
         ledger.undo(tx)
         assertTrue(db.loanRecordDao.findAll().isEmpty())
@@ -98,9 +112,14 @@ class LedgerTest {
     }
 
     private suspend fun newLoan(name: String, amount: Double, account: String = wallet) = CreateLoanData(
-        name = name, amount = amount, type = LoanType.BORROW, color = Color.Blue, icon = null,
+        name = name,
+        amount = amount,
+        type = LoanType.BORROW,
+        color = Color.Blue,
+        icon = null,
         account = requireNotNull(db.accountDao.findById(account.uuid())).toLegacyDomain(),
-        note = null, dateTime = LocalDateTime.now()
+        note = null,
+        dateTime = LocalDateTime.now()
     )
 
     private suspend fun cards(): List<LoanBook> {
@@ -191,7 +210,11 @@ class LedgerTest {
         assertEquals(60000L, account.books.single { !it.collect }.left)
         assertEquals(29700L, lent.singleLoan(first).left)
         assertEquals(5700L, lent.singleLoan(second).left)
-        val history = account.activity(debts, ledger.rows.all().of<Payment>("payment").values, mapOf(first.toString() to bank))
+        val history = account.activity(
+            debts,
+            ledger.rows.all().of<Payment>("payment").values,
+            mapOf(first.toString() to bank)
+        )
         assertEquals(4, history.size)
         assertEquals(600L, history.single { it.transaction == payment }.amount)
         assertEquals("Lunch", history.single { it.transaction == bank }.reason)
@@ -238,8 +261,11 @@ class LedgerTest {
         ledger.createLoan(who.id, other, "Euro", listOf(Part("Euro", 1000)), true)
         val group = LoanBalance(LoanType.LEND, "EGP")
         suspend fun open(replacing: String? = null) = openItems(
-            who.id, db.loanDao.findAll().reversed(), ledger.rows.all().of("debt"),
-            ledger.rows.all().of<Payment>("payment").values, replacing
+            who.id,
+            db.loanDao.findAll().reversed(),
+            ledger.rows.all().of("debt"),
+            ledger.rows.all().of<Payment>("payment").values,
+            replacing
         )
         assertEquals(3, open().size)
         val items = open().getValue(group)
@@ -251,17 +277,27 @@ class LedgerTest {
         val tx = ledger.post(wallet, 9000, "SMS")
         ledger.pay(wallet, who.id, split, tx)
         assertEquals(5500L, open().getValue(group).single().left)
-        val custom = open(tx).getValue(group).manualSplit(mapOf(
-            fare.id to "٦٠", books.id to "30.00"
-        ), "EGP")
+        val custom = open(tx).getValue(group).manualSplit(
+            mapOf(
+                fare.id to "٦٠",
+                books.id to "30.00"
+            ),
+            "EGP"
+        )
         ledger.pay(wallet, who.id, custom, tx, tx)
         assertEquals(listOf(2000L, 3500L), open().getValue(group).map { it.left })
         assertEquals(5, db.transactionDao.findAll().size)
     }
 
     @Test fun groupClosureIsAtomicAndIdempotent() = runBlocking {
-        val bill = Bill("Lunch", wallet, "EGP", people = listOf(ME, who.id),
-            items = listOf(Line("Lunch", 90000)), paid = listOf(Movement(ME, SHOP, 90000)))
+        val bill = Bill(
+            "Lunch",
+            wallet,
+            "EGP",
+            people = listOf(ME, who.id),
+            items = listOf(Line("Lunch", 90000)),
+            paid = listOf(Movement(ME, SHOP, 90000))
+        )
         ledger.update(bill)
         val saved = requireNotNull(ledger.load<Bill>("bill", bill.id))
         ledger.close(saved)
@@ -275,9 +311,17 @@ class LedgerTest {
 
     @Test fun settledShareDoesNotDuplicateSms() = runBlocking {
         val tx = ledger.post(wallet, 45000, "Payment")
-        val bill = Bill("Lunch", wallet, "EGP", people = listOf(ME, who.id),
-            items = listOf(Line("Lunch", 90000)), paid = listOf(Movement(ME, SHOP, 90000),
-                Movement(who.id, ME, 45000, tx)))
+        val bill = Bill(
+            "Lunch",
+            wallet,
+            "EGP",
+            people = listOf(ME, who.id),
+            items = listOf(Line("Lunch", 90000)),
+            paid = listOf(
+                Movement(ME, SHOP, 90000),
+                Movement(who.id, ME, 45000, tx)
+            )
+        )
         ledger.update(bill)
         ledger.close(requireNotNull(ledger.load<Bill>("bill", bill.id)))
         assertTrue(db.loanDao.findAll().isEmpty())
@@ -288,7 +332,8 @@ class LedgerTest {
     }
 
     @Test fun balanceCheckFeeAndHistory() = runBlocking {
-        val rule = Rule("Bank", "Paid {amount} balance {balance} ref {ref}", Kind.EXPENSE, wallet, trustedBalance = true)
+        val rule =
+            Rule("Bank", "Paid {amount} balance {balance} ref {ref}", Kind.EXPENSE, wallet, trustedBalance = true)
         val fee = Rule("Bank", "Fee {fee} ref {ref}", Kind.FEE, wallet)
         ledger.save("rule", rule.id, rule)
         ledger.save("rule", fee.id, fee)

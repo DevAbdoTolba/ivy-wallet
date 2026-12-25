@@ -115,9 +115,9 @@ android {
 }
 
 dependencies {
-    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.22.0")
-    implementation("androidx.documentfile:documentfile:1.0.1")
-    implementation("androidx.room:room-ktx:2.6.1")
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
+    implementation("androidx.documentfile:documentfile:1.1.0")
+    implementation("androidx.room:room-ktx:2.8.5")
     implementation(projects.feature.accounts)
     implementation(projects.feature.attributions)
     implementation(projects.feature.balance)
@@ -179,7 +179,7 @@ dependencies {
 
     testImplementation(libs.bundles.testing)
     testImplementation("junit:junit:4.13.2")
-    testImplementation("org.robolectric:robolectric:4.14.1")
+    testImplementation("org.robolectric:robolectric:4.18.1")
     testImplementation(libs.androidx.work.testing)
 
     lintChecks(libs.slack.lint.compose)

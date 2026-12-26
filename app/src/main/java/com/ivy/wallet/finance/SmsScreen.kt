@@ -150,8 +150,8 @@ internal fun Panel.SenderPicker(initial: String) {
         AlertDialog(onDismissRequest = { moved = "" },
             title = { Text(t("Move sender?", "نقل المرسل؟")) },
             text = { Text(moved + " · " + senderWallets(moved) + " → " + walletName(wallet) +
-                "\n" + t("Previous records stay in place. New messages will need review.",
-                    "لن تتغير المعاملات السابقة. ستحتاج الرسائل الجديدة إلى مراجعة.")) },
+                "\n" + t("Previous records stay in place. Clear payments go to the new wallet.",
+                    "لن تتغير المعاملات السابقة. ستُسجّل الدفعات الواضحة في المحفظة الجديدة.")) },
             confirmButton = { TextButton({ connect(moved) }) { Text(t("Move", "نقل")) } },
             dismissButton = { TextButton({ moved = "" }) { Text(t("Cancel", "إلغاء")) } })
     }
@@ -162,7 +162,7 @@ internal fun Panel.SenderPicker(initial: String) {
     Wallet(wallet) { wallet = it }
     PermissionRow { attempt++ }
     Field(t("Find or enter a sender", "ابحث عن المرسل أو اكتب اسمه"), input) { input = it; limit = 12 }
-    Caption(if (canRead()) t("Choose a sender. You approve each payment.", "اختر المرسل. تراجع كل دفعة قبل تسجيلها.")
+    Caption(if (canRead()) t("Clear payments are recorded automatically.", "تُسجَّل المدفوعات الواضحة تلقائيًا.")
         else t("Enter the name exactly as it appears in SMS.", "اكتب اسم المرسل كما يظهر في الرسائل."))
     var failed by remember { mutableStateOf(false) }
     LaunchedEffect(attempt) {
@@ -265,8 +265,8 @@ internal fun Panel.SenderScreen(id: String) {
         Action(t("Link to ", "ربط مع ") + walletName(wallet)) {
             runTask(done = { scheduleScan(app) }) { ledger.connect(sender, wallet, true, confirmMove = true) }
         }
-        Caption(t("This changes future messages only. Review first will be on.",
-            "سيؤثر الربط على الرسائل الجديدة فقط مع تفعيل المراجعة."))
+        Caption(t("Only future messages will use this wallet.",
+            "سيؤثر الربط على الرسائل الجديدة فقط."))
     }
     var refresh by remember { mutableIntStateOf(0) }
     PermissionRow { refresh++ }
@@ -289,10 +289,14 @@ internal fun Panel.SenderScreen(id: String) {
         }
     }
     if (link != null) {
-        val mode = if (link.automatic) t("New formats still need approval.", "تحتاج الصيغ الجديدة إلى موافقتك.")
+        if (active && read) ReminderPermission()
+        val mode = if (link.automatic) t("Only uncertain payments need review.", "تراجع العمليات غير المؤكدة فقط.")
             else t("You approve each payment.", "تراجع كل دفعة قبل تسجيلها.")
-        Toggle(t("Auto-post learned messages", "تسجيل الرسائل المعروفة تلقائياً"), link.automatic, mode) { enabled ->
-            runTask { ledger.save("link", sender, link.copy(automatic = enabled)) }
+        Toggle(t("Automatic payments", "تسجيل الدفعات تلقائيًا"), link.automatic, mode) { enabled ->
+            runTask {
+                ledger.save("link", sender, link.copy(automatic = enabled))
+                if (enabled) ledger.retryPending(sender)
+            }
         }
     }
     if (!conflict) {
@@ -306,7 +310,10 @@ internal fun Panel.SenderScreen(id: String) {
     InboxMessages(messages, remember(rows, keys) { rows.of<Checkpoint>("check").values.filter { it.source in keys }.sortedByDescending { it.time } })
     if (rules.isNotEmpty()) Expand(t("Saved rules", "القوالب المحفوظة") + " · " + rules.size, R.drawable.ic_edit) {
         rules.forEach { rule ->
-            OptionRow(R.drawable.ic_edit, walletName(rule.wallet), rule.pattern) { go("teach/rule/" + rule.id) }
+            val sample = messages.exampleFor(rule)
+            val detail = sample?.let { rule.parse(it.body, code(rule.wallet)) }?.let { summary(rule, it) }
+            OptionRow(R.drawable.ic_edit, label(rule.kind) + " · " + walletName(rule.wallet),
+                detail ?: t("Choose a sample", "اختر رسالة مثال")) { go("teach/rule/" + rule.id) }
         }
     }
     var remove by remember { mutableStateOf(false) }
@@ -382,8 +389,10 @@ internal fun Panel.HistoryScreen(id: String) {
         if (batch.isEmpty()) {
             if (imported == 0) Caption(t("No new messages in this period", "لا توجد رسائل جديدة في هذه الفترة"))
         } else {
-            Action(t("Import for review", "استيراد للمراجعة") + " · " + batch.size, !busy) {
-                runTask(done = back) { withContext(Dispatchers.IO) { batch.forEach { ledger.queue(it) } } }
+            Action(t("Import messages", "استيراد الرسائل") + " · " + batch.size, !busy) {
+                runTask(done = back) { withContext(Dispatchers.IO) { batch.forEach {
+                    if (it.sender == sender) ledger.receive(it) else ledger.queue(it)
+                } } }
             }
             batch.asReversed().take(count).forEach { msg ->
                 OptionRow(R.drawable.ic_vue_messages_letter, dateText(msg.at), msg.body) {
@@ -395,25 +404,46 @@ internal fun Panel.HistoryScreen(id: String) {
     }
 }
 
-internal suspend fun Ledger.queue(msg: Notice) = db.withTransaction {
-    require(!blocked(msg.body))
+internal suspend fun Ledger.queue(message: Notice) = db.withTransaction {
+    val msg = message.safeNotice() ?: return@withTransaction
     if (rows.get("sms", msg.key) == null) {
         val wallet = rows.list("link").of<SenderLink>("link").walletFor(msg.sender)
-        save("sms", msg.key, msg.copy(wallet = wallet))
+        save("sms", msg.key, msg.copy(wallet = wallet, reason = if (msg.authorization) "authorization" else "manual"))
     }
 }
 
 @Composable
 internal fun Panel.PasteScreen(id: String) {
     var sender by rememberSaveable { mutableStateOf(Uri.decode(id)) }
-    var body by rememberSaveable { mutableStateOf("") }
+    var body by remember { mutableStateOf("") }
     if (id.isEmpty()) Field(t("Sender", "المرسل"), sender) { sender = it }
     else Section(sender)
     Field(t("Paste a transaction message", "الصق رسالة معاملة"), body, multiline = true) { body = it }
-    val excluded = remember(body) { blocked(body) }
+    val excluded = remember(body) { Notice("", body, 0).safeNotice() == null }
     if (excluded) Caption(t("Security codes are excluded", "لا تُسجل رموز الأمان"))
     Action(t("Review", "مراجعة"), body.isNotBlank() && sender.senderKey().isNotEmpty() && !excluded) {
-        val msg = Notice(sender.trim(), body, System.currentTimeMillis())
+        val msg = Notice(sender.trim(), body, System.currentTimeMillis()).safeNotice() ?: return@Action
         runTask(done = { back(); go("teach/" + msg.key) }) { ledger.queue(msg) }
     }
+}
+
+@Composable
+private fun Panel.ReminderPermission() {
+    val manager = app.getSystemService(android.app.NotificationManager::class.java)
+    var allowed by remember { mutableStateOf(manager.areNotificationsEnabled()) }
+    if (allowed) return
+    val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed = it }
+    val settings = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        allowed = manager.areNotificationsEnabled()
+    }
+    val prefs = app.vault.prefs
+    if (android.os.Build.VERSION.SDK_INT >= 33 && !prefs.getBoolean("remindersAsked", false)) {
+        LaunchedEffect(Unit) {
+            prefs.edit().putBoolean("remindersAsked", true).apply()
+            request.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+    TextButton({
+        settings.launch(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, app.packageName))
+    }) { Text(t("Enable payment reminders", "تفعيل تذكيرات الدفع")) }
 }

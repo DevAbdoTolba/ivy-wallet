@@ -150,4 +150,13 @@ class FinanceTest {
         assertEquals(Kind.INCOME, suggestedKind("تم إيداع ١٠٠ جنيه"))
         assertFalse(suggestedPattern("Card 1234, last login 10:15").contains("{amount}"))
     }
+
+    @Test fun reassigningAnAmountUsesTheNextMessagesValue() {
+        val body = "Receipt 123 value 456 EGP"
+        val corrected = body.reassign("Receipt {amount} value 456 EGP", 18, 21, "amount")
+        assertEquals("Receipt 123 value {amount} EGP", corrected)
+        val rule = Rule("Store", corrected, Kind.EXPENSE, "wallet")
+        assertEquals(65400L, rule.parse("Receipt 123 value 654 EGP", "EGP")?.amount)
+        assertNull(rule.parse("Receipt 999 value 654 EGP", "EGP"))
+    }
 }

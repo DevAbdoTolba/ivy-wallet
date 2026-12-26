@@ -9,7 +9,11 @@ import kotlinx.serialization.Serializable
 
 /** The address is the key. The independent sender cursor exists only while watching. */
 @Serializable
-internal data class SenderLink(val wallet: String, val automatic: Boolean = false)
+internal data class SenderLink(
+    val wallet: String,
+    // Pre-1007 "automatic" only covered manually learned patterns. Clear payments now work on first use.
+    @kotlinx.serialization.SerialName("autoPayments") val automatic: Boolean = true
+)
 
 // Group display variants without using a normalized sender as an authorization or message ID.
 internal fun String.senderKey(): String = buildString {
@@ -94,34 +98,3 @@ internal suspend fun recentSenders(context: Context, since: Long = 0L): List<Str
 
 internal fun List<Notice>.forWallet(wallet: String, links: Map<String, SenderLink>) =
     filter { wallet.isEmpty() || (it.wallet ?: links[it.sender]?.wallet) == wallet }
-
-// Suggestions are used only in a review screen. Saving a rule is an explicit decision.
-internal fun suggestedKind(body: String): Kind {
-    val text = body.lowercase()
-    return when {
-        Regex("received|credited|deposited|استلمت|إيداع|ايداع|تم إضافة|تم اضافة|وارد").containsMatchIn(text) -> Kind.INCOME
-        Regex("refund|استرداد").containsMatchIn(text) -> Kind.REFUND
-        else -> Kind.EXPENSE
-    }
-}
-
-internal fun suggestedPattern(body: String): String {
-    val used = mutableSetOf<String>()
-    val money = Regex("""(?<![\d.,])(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?(?!\d)""")
-    val text = body.normalized()
-    return money.replace(text) { match ->
-        val before = text.take(match.range.first).takeLast(55).lowercase()
-        val after = text.drop(match.range.last + 1).lowercase()
-        val label = before.replace(Regex("""(?:egp|usd|sar|aed|جنيه|ج\.م)?[\s:=]*$"""), "").trimEnd()
-        val role = when {
-            Regex("""(balance|رصيدك|رصيد|المتاح|الحالي|المتبقي|الجديد)$""").containsMatchIn(label) -> "balance"
-            Regex("""(fees?|tax|رسوم|ضريبة|عمولة)$""").containsMatchIn(label) -> "fee"
-            Regex("""(ref(?:erence)?|مرجع|العملية)\s*#?$""").containsMatchIn(label) -> "ref"
-            Regex("""(paid|credited|debited|received|withdrawn|spent|amount|خصم|سحب|إيداع|ايداع|دفع|مبلغ|بقيمة|استلمت)$""").containsMatchIn(label) ||
-                Regex("""^\s*(egp|usd|sar|aed|جنيه|ج\.م|ريال|درهم)""").containsMatchIn(after) ||
-                Regex("""(egp|usd|sar|aed)\s*$""").containsMatchIn(before) -> "amount"
-            else -> null
-        }
-        if (role != null && used.add(role)) "{$role}" else match.value
-    }
-}

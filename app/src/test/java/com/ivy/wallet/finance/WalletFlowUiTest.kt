@@ -268,7 +268,7 @@ class WalletFlowUiTest {
                     icon = null,
                     account = bank,
                     note = fare,
-                    dateTime = java.time.LocalDateTime.now().minusDays(1)
+                    dateTime = java.time.LocalDateTime.now().minusDays(1).withHour(12)
                 )
                 app.ledger.addFromIvy(second)
                 app.ledger.addFromIvy(
@@ -299,6 +299,7 @@ class WalletFlowUiTest {
             enterAmount("50")
             click("$verb 50.00 EGP")
             visible("50.00 / 250.00 EGP")
+            settle()
             runBlocking { assertEquals(sign * 20000, app.ledger.balance(key, Long.MAX_VALUE)) }
             val existing = if (arabic) runBlocking { app.ledger.post(key, -20000, "Bank SMS") } else null
             click(addRecord)
@@ -417,6 +418,13 @@ class WalletFlowUiTest {
                     t.text == label("Watch new messages", "متابعة الرسائل الجديدة")
                 } == true
             }
+            val automatic = label("Automatic payments", "تسجيل الدفعات تلقائيًا")
+            runBlocking { assertTrue(app.ledger.load<SenderLink>("link", "Bank-EG")!!.automatic) }
+            click(automatic)
+            waitFor("Manual review enabled") { node ->
+                node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == automatic } == true &&
+                    node.config.getOrNull(SemanticsProperties.ToggleableState) == ToggleableState.Off
+            }
             runBlocking {
                 assertEquals(key, app.ledger.load<SenderLink>("link", "Bank-EG")?.wallet)
                 app.ledger.receive(
@@ -460,7 +468,6 @@ class WalletFlowUiTest {
             waitForToggle(monitor, true)
             runBlocking { assertTrue(app.ledger.load<Long>("sender", "Bank-EG") != null) }
 
-            val automatic = label("Auto-post learned messages", "تسجيل الرسائل المعروفة تلقائياً")
             click(automatic)
             waitForToggle(automatic, true)
             runBlocking {
@@ -486,6 +493,53 @@ class WalletFlowUiTest {
                 assertEquals(key, pasted.wallet)
                 assertEquals("review", pasted.status)
                 assertEquals(-10500L, app.ledger.balance(key, Long.MAX_VALUE))
+            }
+            click(label("Edit template", "تعديل القالب"))
+            waitFor("Real amount") { node ->
+                node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == label("Amount · 45", "المبلغ · 45") } == true
+            }
+            val amount = waitFor("Price") {
+                it.config.getOrNull(SemanticsProperties.EditableText)?.text == "45"
+            }
+            assertTrue(amount.config[SemanticsActions.SetText].action!!(AnnotatedString(label("67.50", "٦٧٫٥٠"))))
+            waitFor("Adjusted preview") { node ->
+                node.config.getOrNull(SemanticsProperties.Text)?.any { "67.50 EGP" in it.text } == true
+            }
+            click(label("Apply once", "تطبيق مرة واحدة"))
+            waitFor("Correction saved") { node ->
+                node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == automatic } == true
+            }
+            runBlocking {
+                assertEquals(-17250L, app.ledger.balance(key, Long.MAX_VALUE))
+                assertEquals(1, app.ledger.rows.list("rule").size)
+            }
+            click(label("Saved rules · 1", "القوالب المحفوظة · 1"))
+            click(label("Expense · Bank card", "مصروف · Bank card"))
+            val templateAmount = label("Amount · 30", "المبلغ · 30")
+            waitFor("Saved sample") { node ->
+                node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == templateAmount } == true
+            }
+            click(templateAmount)
+            click(label("Amount", "المبلغ"))
+            click(label("Save rule", "حفظ القالب"))
+            waitFor("Back to sender") { node ->
+                node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == automatic } == true
+            }
+            val auth = Notice("Bank-EG", "OTP 112233 for purchase of EGP 81", System.currentTimeMillis())
+            runBlocking { app.ledger.receive(auth) }
+            app.paymentReview.value = auth.key
+            val pay = label("Yes, I paid", "نعم، دفعت")
+            waitFor("Payment question") { node ->
+                node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == pay } == true
+            }
+            click(pay)
+            waitFor("Back to sender after confirmation") { node ->
+                node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == automatic } == true
+            }
+            runBlocking {
+                assertEquals(-25350L, app.ledger.balance(key, Long.MAX_VALUE))
+                assertEquals("posted", app.ledger.load<Notice>("sms", auth.key)?.status)
+                assertEquals(1, app.ledger.rows.list("rule").size)
             }
         }
         controller.pause().stop().destroy()

@@ -19,15 +19,17 @@ internal data class Notice(
     val sender: String, val body: String, val at: Long, val historical: Boolean = false,
     val status: String = "review", val transactions: List<String> = emptyList(),
     val reference: String = "", val rule: String? = null, val reason: String = "",
-    val group: String? = null, val wallet: String? = null
+    val group: String? = null, val wallet: String? = null,
+    val authorization: Boolean = false, val originalKey: String? = null
 ) {
-    val key get() = "$sender|$at|$body".toByteArray().digest()
+    val key get() = originalKey ?: "$sender|$at|$body".toByteArray().digest()
 }
 
 @Serializable
 internal data class Rule(
     val sender: String, val pattern: String, val kind: Kind, val wallet: String,
-    val destination: String? = null, val trustedBalance: Boolean = false, val id: String = id()
+    val destination: String? = null, val trustedBalance: Boolean = false, val id: String = id(),
+    val example: String? = null, val sampleText: String? = null
 )
 
 internal data class Parsed(
@@ -39,8 +41,22 @@ internal val fields = listOf("amount", "fee", "balance", "ref", "merchant", "dat
 // Keep template parsing out of the startup path for inbox filtering and manual paste.
 private val marker by lazy { Regex("\\{([a-z]+)\\}") }
 private const val NUMBER = "(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(?:\\.[0-9]+)?"
-private fun clean(s: String) = s.normalized().replace(Regex("\\s+"), " ")
-internal fun Rule.parse(body: String, currency: String): Parsed? = runCatching {
+internal fun clean(s: String) = s.normalized().replace(Regex("\\s+"), " ")
+internal data class FieldRange(val role: String, val start: Int, val end: Int)
+
+internal fun String.template(ranges: List<FieldRange>): String = buildString {
+    var pos = 0
+    for (range in ranges.sortedBy { it.start }) {
+        append(this@template.substring(pos, range.start))
+        append("{${range.role}}")
+        pos = range.end
+    }
+    append(this@template.substring(pos))
+}
+
+internal fun String.ranges(body: String): List<FieldRange>? = runCatching {
+    require(!blocked(body))
+    val pattern = this
     val patternText = clean(pattern)
     val slots = marker.findAll(patternText).toList()
     require(slots.size <= 12 && body.length <= 4096)
@@ -53,7 +69,8 @@ internal fun Rule.parse(body: String, currency: String): Parsed? = runCatching {
     var rest = clean(body)
     require(rest.startsWith(parts.first(), true))
     rest = rest.drop(parts.first().length)
-    val values = mutableMapOf<String, String>()
+    val ranges = mutableListOf<FieldRange>()
+    val size = clean(body).length
     for ((i, name) in names.withIndex()) {
         val next = parts[i + 1]
         val length = when {
@@ -63,10 +80,17 @@ internal fun Rule.parse(body: String, currency: String): Parsed? = runCatching {
             else -> rest.indexOf(next, ignoreCase = true)
         }
         require(length > 0 && rest.drop(length).startsWith(next, true))
-        values[name] = rest.take(length).trim()
+        val start = size - rest.length
+        ranges += FieldRange(name, start, start + length)
         rest = rest.drop(length + next.length)
     }
     require(rest.isEmpty())
+    ranges
+}.getOrNull()
+
+internal fun Rule.parse(body: String, currency: String): Parsed? = runCatching {
+    val text = clean(body)
+    val values = requireNotNull(pattern.ranges(text)).associate { it.role to text.substring(it.start, it.end).trim() }
     val amount = values["amount"]?.minor(currency) ?: 0L
     val fee = values["fee"]?.minor(currency) ?: 0L
     val balance = values["balance"]?.minor(currency)
@@ -86,9 +110,3 @@ internal data class Checkpoint(
     val wallet: String, val target: Long, val delta: Long, val time: Long, val source: String,
     val state: String = "pending", val transaction: String? = null
 )
-
-private val securityCode = Regex(
-    "(?i)\\b(OTP|PIN|passcode|password)\\b|verification code|one.time (code|password)|رمز (التحقق|الدخول|التأكيد)|كلمة (السر|المرور)|رقم سري"
-)
-
-internal fun blocked(body: String) = securityCode.containsMatchIn(body)

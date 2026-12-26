@@ -118,6 +118,7 @@ class RootActivity : AppCompatActivity(), RootScreen {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         setupApp()
+        if (savedInstanceState == null) showPaymentRequest(intent)
         setContent {
             val isSystemInDarkTheme = isSystemInDarkTheme()
 
@@ -361,6 +362,17 @@ class RootActivity : AppCompatActivity(), RootScreen {
         } else {
             window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        showPaymentRequest(intent)
+    }
+
+    private fun showPaymentRequest(intent: Intent) {
+        val key = intent.getStringExtra(com.ivy.wallet.finance.REVIEW_PAYMENT) ?: return
+        if (key.matches(Regex("[a-f0-9]{64}"))) (application as IvyAndroidApp).paymentReview.value = key
+        intent.removeExtra(com.ivy.wallet.finance.REVIEW_PAYMENT)
     }
 
     override fun onResume() {

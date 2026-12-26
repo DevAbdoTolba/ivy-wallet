@@ -25,7 +25,7 @@ class SmsReceiver : BroadcastReceiver() {
 }
 
 internal fun scheduleScan(context: Context, incoming: Boolean = false) {
-    if (context.checkSelfPermission(Manifest.permission.READ_SMS) != PackageManager.PERMISSION_GRANTED) return
+    if (incoming && context.checkSelfPermission(Manifest.permission.READ_SMS) != PackageManager.PERMISSION_GRANTED) return
     val work = OneTimeWorkRequestBuilder<InboxWorker>()
         .setInputData(workDataOf("group" to ActiveBill.id))
         .setInitialDelay(if (incoming) 3 else 0, java.util.concurrent.TimeUnit.SECONDS).build()
@@ -59,7 +59,9 @@ internal suspend fun inbox(
                 if (it.getString(0) != address) continue
                 val body = it.getString(1) ?: continue
                 val at = it.getLong(2)
-                if (at >= since && !blocked(body)) result += Notice(address, body, at, historical, group = group)
+                if (at >= since) {
+                    Notice(address, body, at, historical, group = group).safeNotice()?.let(result::add)
+                }
             }
         }
     }
@@ -70,12 +72,16 @@ class InboxWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
     override suspend fun doWork(): Result {
         val ledger = (applicationContext as IvyAndroidApp).ledger
         return try {
+            ledger.upgradeMessages()
+            if (applicationContext.checkSelfPermission(Manifest.permission.READ_SMS) != PackageManager.PERMISSION_GRANTED) {
+                return Result.success()
+            }
             val watched = ledger.rows.list("sender")
             if (watched.isEmpty()) return Result.success()
             val addresses = recentSenders(applicationContext, watched.minOf { it.read<Long>() })
             val links = ledger.rows.list("link").of<SenderLink>("link")
             for (row in watched) {
-                if (row.id in links && links.walletFor(row.id) == null) continue
+                if (links.walletFor(row.id) == null && links.variants(row.id).isNotEmpty()) continue
                 val since = row.read<Long>()
                 val started = System.currentTimeMillis()
                 val messages = inbox(applicationContext, row.id, since, false, inputData.getString("group"), addresses)
@@ -88,6 +94,9 @@ class InboxWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
                         true
                     }
                     if (!stillWatching) break
+                    if (message.authorization) {
+                        ledger.load<Notice>("sms", message.key)?.let { scheduleReminder(applicationContext, it) }
+                    }
                 }
                 ledger.db.withTransaction {
                     if (ledger.rows.get("sender", row.id) == row) {
@@ -156,8 +165,15 @@ internal suspend fun Ledger.reverse(check: Checkpoint) = db.withTransaction {
     rows.remove("week", check.wallet)
 }
 
-internal suspend fun Ledger.receive(sms: Notice, selected: Rule? = null, retry: Boolean = false) {
-    if (blocked(sms.body)) return
+internal suspend fun Ledger.receive(
+    message: Notice,
+    selected: Rule? = null,
+    retry: Boolean = false,
+    corrected: Parsed? = null
+) {
+    val sms = message.safeNotice() ?: return
+    require(corrected == null || selected != null)
+    require(selected == null || selected.sender == sms.sender)
     db.withTransaction {
         val old = load<Notice>("sms", sms.key)
         if (old != null && (!(retry || selected != null) || old.status != "review")) return@withTransaction
@@ -168,18 +184,49 @@ internal suspend fun Ledger.receive(sms: Notice, selected: Rule? = null, retry: 
         if (retry && selected == null && (link == null || link.wallet != target)) return@withTransaction
         if (selected != null && link != null) require(selected.wallet == target)
         val session = if (sms.historical) null else sms.group ?: ActiveBill.id
+        suspend fun review(reason: String) = save("sms", sms.key, sms.copy(reason = reason, group = session, wallet = target))
+        if (sms.authorization) {
+            if (selected == null) return@withTransaction review("authorization")
+            require(old?.authorization == true && selected.kind == Kind.EXPENSE && corrected != null)
+        }
+        if (selected == null && pendingPayment(sms.body)) return@withTransaction review("incomplete")
+        if (selected == null && link != null &&
+            rows.list("link").of<SenderLink>("link").walletFor(sms.sender) == null
+        ) return@withTransaction review("wallet")
         val rules = selected?.let { listOf(it) } ?: rows.list("rule").map { it.read<Rule>() }
         val candidates = rules.filter { it.sender == sms.sender &&
             (selected != null || link == null || it.wallet == link.wallet && target == link.wallet) }.mapNotNull { rule ->
             val code = db.accountDao.findById(rule.wallet.uuid())?.takeUnless { it.isDeleted }
                 ?.let { it.currency ?: db.settingsDao.findFirst().currency } ?: return@mapNotNull null
-            rule.parse(sms.body, code)?.let { rule to it }
+            (corrected ?: rule.parse(sms.body, code))?.let { rule to it }
         }
-        suspend fun review(reason: String) = save("sms", sms.key, sms.copy(reason = reason, group = session, wallet = target))
-        if (candidates.size != 1) return@withTransaction review(if (candidates.isEmpty()) "unknown" else "ambiguous")
-        val (rule, data) = candidates.single()
+        if (candidates.size > 1) return@withTransaction review("ambiguous")
+        val inferred = candidates.isEmpty() && selected == null && link != null && target == link.wallet
+        val (rule, data) = if (inferred) {
+            val account = requireNotNull(target)
+            val currency = runCatching { code(account) }.getOrNull() ?: return@withTransaction review("wallet")
+            val guess = detect(sms.body, currency)
+            if (!guess.certain) return@withTransaction review("unknown")
+            val draft = Rule(sms.sender, guess.pattern, guess.kind, account, example = sms.key)
+            draft to (draft.parse(sms.body, currency) ?: return@withTransaction review("unknown"))
+        } else candidates.singleOrNull() ?: return@withTransaction review("unknown")
         val wallet = rule.wallet
         val currency = code(wallet)
+        if (selected == null && !currencyMatches(sms.body, currency)) return@withTransaction review("currency")
+        if (selected == null && !inferred && link != null && rule.kind != Kind.IGNORE) {
+            val signal = detect(sms.body, currency)
+            if (signal.certain && signal.kind != rule.kind &&
+                !(signal.kind == Kind.EXPENSE && rule.kind == Kind.TRANSFER)) return@withTransaction review("ambiguous")
+        }
+        if (corrected != null) {
+            require(data.fee >= 0 && data.amount >= 0)
+            when (rule.kind) {
+                Kind.FEE -> require((data.amount > 0) xor (data.fee > 0))
+                Kind.BALANCE -> require(data.balance != null && data.amount == 0L && data.fee == 0L)
+                Kind.IGNORE -> Unit
+                else -> require(data.amount > 0)
+            }
+        }
         val time = Instant.ofEpochMilli(sms.at)
         if (rule.kind == Kind.IGNORE) {
             save("sms", sms.key, sms.copy(wallet = wallet, status = "ignored"))
@@ -211,6 +258,9 @@ internal suspend fun Ledger.receive(sms: Notice, selected: Rule? = null, retry: 
                 return@withTransaction
             }
         }
+        if (selected == null && value < 0 && priorAuthorizationPayment(sms, wallet, -value)) {
+            return@withTransaction review("duplicate")
+        }
         val nearby = if (value != 0L || fee > 0L) db.transactionDao.findAllBetween(
             time.minusSeconds(180), time.plusSeconds(180)) else emptyList()
         if (selected == null && nearby.any { t ->
@@ -219,9 +269,11 @@ internal suspend fun Ledger.receive(sms: Notice, selected: Rule? = null, retry: 
                     t.amount.units(currency) == (if (value == 0L) fee else kotlin.math.abs(value))
             }) return@withTransaction review("duplicate")
         if (selected == null && link?.automatic == false) {
-            save("sms", sms.key, sms.copy(reason = "confirm", wallet = wallet, rule = rule.id, group = session))
+            save("sms", sms.key, sms.copy(reason = "confirm", wallet = wallet,
+                rule = rule.id.takeUnless { inferred }, group = session))
             return@withTransaction
         }
+        if (inferred) save("rule", rule.id, rule)
         val txs = mutableListOf<String>()
         val label = listOf(data.merchant, data.date, ref).filter { it.isNotBlank() }.joinToString(" · ")
         if (value != 0L) txs += post(wallet, value, label, time, destination)
@@ -252,7 +304,10 @@ internal suspend fun Ledger.receive(sms: Notice, selected: Rule? = null, retry: 
         }
         val group = session?.takeIf { load<Bill>("bill", it)?.closed == false }
         save("sms", sms.key, sms.copy(wallet = wallet, status = "posted", transactions = txs,
-            reference = ref, rule = rule.id, reason = "", group = group))
+            reference = ref, rule = rule.id.takeUnless { sms.authorization || corrected != null }, reason = "", group = group))
+        if (rule.kind == Kind.EXPENSE && !sms.authorization) {
+            resolveAuthorization(sms, wallet, data.amount, txs.first())
+        }
         if (group != null) for (tx in txs) save("prompt", tx, group)
         reconcile(sms, rule, data)
     }
@@ -289,4 +344,58 @@ internal suspend fun Ledger.linkExisting(sms: Notice, tx: String) = db.withTrans
     if (group != null && load<Bill>("bill", group)?.closed == false) {
         save("prompt", tx, group)
     }
+}
+
+// A confirmed authorization can be followed by the bank's actual debit several minutes later.
+private suspend fun Ledger.priorAuthorizationPayment(sms: Notice, wallet: String, amount: Long): Boolean {
+    val currency = code(wallet)
+    return rows.list("sms").any { row ->
+        if (!row.body.contains("\"authorization\":true")) return@any false
+        val auth = row.read<Notice>()
+        auth.authorization && auth.status != "review" && auth.wallet == wallet && auth.sender == sms.sender &&
+            sms.at - auth.at in 0..PAYMENT_WINDOW && auth.transactions.any { tx ->
+                db.transactionDao.findById(tx.uuid())?.amount?.units(currency) == amount
+            }
+    }
+}
+
+private suspend fun Ledger.resolveAuthorization(sms: Notice, wallet: String, amount: Long, tx: String) {
+    val currency = code(wallet)
+    val auth = rows.list("sms").asSequence().filter { it.body.contains("\"authorization\":true") }
+        .map { it.read<Notice>() }.filter {
+            it.authorization && it.wallet == wallet && it.sender == sms.sender && it.status == "review" &&
+                sms.at - it.at in 0..PAYMENT_WINDOW && it.authorizationAmount(currency) == amount
+        }.singleOrNull() ?: return
+    save("sms", auth.key, auth.copy(status = "linked", transactions = listOf(tx)))
+}
+
+internal suspend fun Ledger.retryPending(sender: String) {
+    val links = rows.list("link").of<SenderLink>("link")
+    val link = links[sender] ?: return
+    if (!link.automatic || links.walletFor(sender) == null) return
+    val pending = rows.list("sms").map { it.read<Notice>() }.filter {
+        it.sender == sender && it.wallet == link.wallet && it.status == "review" && !it.authorization &&
+            (it.reason in setOf("unknown", "confirm", "ambiguous") || it.historical && it.reason.isEmpty())
+    }.sortedBy { it.at }
+    for (msg in pending) receive(msg, retry = true)
+}
+
+internal suspend fun Ledger.upgradeMessages() {
+    if (rows.get("upgrade", "sms1007") != null) return
+    db.withTransaction {
+        for (row in rows.list("rule")) {
+            if (blocked(row.read<Rule>().pattern)) rows.remove("rule", row.id)
+        }
+        for (row in rows.list("sms")) {
+            val msg = row.read<Notice>()
+            if (!blocked(msg.body)) continue
+            val safe = msg.safeNotice() ?: msg.copy(
+                body = "Security code · رمز أمان", originalKey = row.id, rule = null,
+                status = if (msg.status == "review") "ignored" else msg.status
+            )
+            save("sms", row.id, safe)
+        }
+    }
+    for (row in rows.list("sender")) retryPending(row.id)
+    save("upgrade", "sms1007", true)
 }

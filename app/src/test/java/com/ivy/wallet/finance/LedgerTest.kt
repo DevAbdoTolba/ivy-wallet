@@ -398,8 +398,9 @@ class LedgerTest {
         assertEquals(0L, ledger.balance(other, Long.MAX_VALUE))
     }
 
-    @Test fun linkedSenderRequiresApprovalThenPostsOnlyToItsWallet() = runBlocking {
+    @Test fun explicitReviewRequiresApprovalThenPostsOnlyToItsWallet() = runBlocking {
         ledger.connect("Bank", other, true, now)
+        ledger.save("link", "Bank", SenderLink(other, automatic = false))
         val rule = Rule("Bank", "Paid {amount} EGP", Kind.EXPENSE, other)
         ledger.save("rule", rule.id, rule)
         val first = Notice("Bank", "Paid 35 EGP", now)
@@ -417,6 +418,7 @@ class LedgerTest {
         ledger.receive(first.copy(body = "Paid 42 EGP", at = now + 100))
         assertEquals(-7700L, ledger.balance(other, Long.MAX_VALUE))
         ledger.connect("Bank", wallet, true, now + 500)
+        ledger.save("link", "Bank", SenderLink(wallet, automatic = false))
         val third = first.copy(body = "Paid 99 EGP", at = now + 600)
         ledger.receive(third)
         val pending = requireNotNull(ledger.load<Notice>("sms", third.key))
@@ -431,6 +433,7 @@ class LedgerTest {
 
     @Test fun movingSenderKeepsPendingApprovalWithOriginalWallet() = runBlocking {
         ledger.connect("Bank", wallet, true, now)
+        ledger.save("link", "Bank", SenderLink(wallet, automatic = false))
         val expense = Rule("Bank", "Paid {amount} EGP", Kind.EXPENSE, wallet)
         ledger.save("rule", expense.id, expense)
         val message = Notice("Bank", "Paid 60 EGP", now + 1)
@@ -466,5 +469,109 @@ class LedgerTest {
         db.replace(saved)
         assertEquals(wallet, ledger.load<SenderLink>("link", "Bank-A")?.wallet)
         assertEquals(0L, ledger.balance(wallet, Long.MAX_VALUE))
+    }
+    @Test fun clearArabicTransfersVaryNameReferenceTimeAndAmountWithoutReview() = runBlocking {
+        ledger.connect("Bank", wallet, true, now)
+        val one = Notice("Bank", "تم إضافة تحويل لحظي لبطاقتكم مسبقة الدفع بمبلغ 223.00 جم من Ali Karim رقم مرجعي 12345 يوم 16-12 الساعة 17:20 للمزيد اتصل ب 19623", now)
+        val two = one.copy(body = one.body.replace("Ali Karim", "أحمد محمد علي").replace("12345", "76543")
+            .replace("223.00", "٥١٫٢٥").replace("16-12", "20-12").replace("17:20", "14:18"), at = now + 1000)
+        ledger.receive(one)
+        ledger.receive(two)
+        ledger.receive(two.copy(historical = true))
+        val rule = ledger.rows.list("rule").single().read<Rule>()
+        assertEquals("أحمد محمد علي", rule.parse(two.body, "EGP")?.merchant)
+        assertEquals("76543", rule.parse(two.body, "EGP")?.reference)
+        assertEquals(27425L, ledger.balance(wallet, Long.MAX_VALUE))
+        assertEquals(0, smsStatus(ledger.rows.all())[wallet]?.pending)
+    }
+
+    @Test fun automaticImportRejectsUncertainCurrencyDeclinesAndDuplicates() = runBlocking {
+        ledger.connect("Bank", wallet, true, now)
+        val payment = Notice("Bank", "Paid 50 EGP. Fee 1 EGP.", now, historical = true)
+        ledger.receive(payment)
+        for (text in listOf("Paid 50 EGP. Fee 1 EGP.", "Paid 30 USD", "Paid 12 EGP 400 EGP",
+            "لم يتم خصم ١١ جنيه", "Payment pending 123 EGP", "Paid 80 EGP declined", "Balance 933 EGP")) {
+            val next = payment.copy(body = text, at = now + 1)
+            ledger.receive(next)
+            assertEquals(text, "review", ledger.load<Notice>("sms", next.key)?.status)
+        }
+        assertEquals(-5100L, ledger.balance(wallet, Long.MAX_VALUE))
+    }
+
+    @Test fun codesCannotPostOrBecomeTemplatesAndOnlyPendingPaymentsRemind() = runBlocking {
+        ledger.connect("Bank", wallet, true, now)
+        val raw = Notice("Bank", "هذا الكود سرى 234567 يرجى عدم مشاركته مع أي شخص وهو مخصص لعملية الشراء بمبلغ EGP 321.50 عند التاجر Example", now)
+        val bad = Rule("Bank", raw.body.replace("321.50", "{amount}"), Kind.EXPENSE, wallet)
+        ledger.save("rule", bad.id, bad)
+        ledger.receive(raw)
+        ledger.upgradeMessages()
+        val pending = requireNotNull(ledger.load<Notice>("sms", raw.key))
+        assertTrue(pending.authorization)
+        assertEquals(32150L, pending.authorizationAmount("EGP"))
+        assertTrue(ledger.rows.all().none { "234567" in it.body })
+        assertEquals(0L, ledger.balance(wallet, Long.MAX_VALUE))
+        assertEquals(false, ledger.needsReminder(raw.key, now + 179999))
+        assertTrue(ledger.needsReminder(raw.key, now + 180000))
+        assertNull(pending.copy(historical = true).reminderDelay(now))
+        assertEquals(false, ledger.needsReminder(raw.key, now + PAYMENT_WINDOW + 1))
+        ledger.ignore(pending)
+        assertEquals(false, ledger.needsReminder(raw.key, now + 180000))
+        assertEquals(0L, ledger.balance(wallet, Long.MAX_VALUE))
+    }
+
+    @Test fun paymentConfirmationSuppressesReminderAndLaterDebitCannotDoubleCharge() = runBlocking {
+        ledger.connect("Bank", wallet, true, now)
+        val raw = Notice("Bank", "Your OTP is 221144 for purchase of 45 EGP", now)
+        ledger.receive(raw)
+        val pending = requireNotNull(ledger.load<Notice>("sms", raw.key))
+        val rule = Rule("Bank", "", Kind.EXPENSE, wallet)
+        val corrected = Parsed(4500L, 0, null, "", "Shop", "")
+        ledger.receive(pending, rule, corrected = corrected)
+        ledger.receive(pending, rule, corrected = corrected)
+        assertEquals(false, ledger.needsReminder(raw.key, now + REMINDER_DELAY))
+        ledger.receive(Notice("Bank", "Paid 45 EGP", now + 240000))
+        assertEquals(-4500L, ledger.balance(wallet, Long.MAX_VALUE))
+        assertTrue(ledger.rows.list("rule").isEmpty())
+    }
+
+    @Test fun completedDebitResolvesUniquePendingAuthorization() = runBlocking {
+        ledger.connect("Bank", wallet, true, now)
+        val msg = Notice("Bank", "OTP 222333 for payment of EGP 55", now)
+        ledger.receive(msg)
+        ledger.receive(Notice("Bank", "Paid 55 EGP", now + 10000))
+        assertEquals("linked", ledger.load<Notice>("sms", msg.key)?.status)
+        assertEquals(false, ledger.needsReminder(msg.key, now + REMINDER_DELAY))
+        assertEquals(-5500L, ledger.balance(wallet, Long.MAX_VALUE))
+    }
+
+    @Test fun upgradeAutoProcessesEligibleBacklogAndHonorsNewReviewPreference() = runBlocking {
+        ledger.connect("Bank", wallet, true, now)
+        val legacy = codec.decodeFromString<SenderLink>("""{"wallet":"$wallet","automatic":false}""")
+        assertTrue(legacy.automatic)
+        ledger.save("link", "Bank", legacy)
+        val pending = Notice("Bank", "Paid 100 EGP", now, wallet = wallet, reason = "confirm")
+        val undone = pending.copy(body = "Paid 200 EGP", reason = "undone")
+        val old = pending.copy(body = "Received 40 EGP", historical = true, reason = "")
+        listOf(pending, old, undone).forEach { ledger.save("sms", it.key, it) }
+        ledger.upgradeMessages()
+        ledger.upgradeMessages()
+        assertEquals(-6000L, ledger.balance(wallet, Long.MAX_VALUE))
+        assertEquals("review", ledger.load<Notice>("sms", undone.key)?.status)
+        ledger.save("link", "Bank", SenderLink(wallet, automatic = false))
+        assertEquals(false, ledger.load<SenderLink>("link", "Bank")?.automatic)
+        ledger.receive(Notice("Bank", "Paid 150 EGP", now + 10))
+        assertEquals(-6000L, ledger.balance(wallet, Long.MAX_VALUE))
+    }
+
+    @Test fun newTemplateAutomaticallyHandlesPendingUnknownFormats() = runBlocking {
+        ledger.connect("Store", wallet, true, now)
+        val msg = Notice("Store", "Done EGP 50 at West", now)
+        ledger.receive(msg)
+        assertEquals("unknown", ledger.load<Notice>("sms", msg.key)?.reason)
+        val draft = Rule("Store", "Done EGP {amount} at {merchant}", Kind.EXPENSE, wallet)
+        ledger.save("rule", draft.id, draft)
+        ledger.retryPending("Store")
+        ledger.retryPending("Store")
+        assertEquals(-5000L, ledger.balance(wallet, Long.MAX_VALUE))
     }
 }

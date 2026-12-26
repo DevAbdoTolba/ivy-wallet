@@ -163,6 +163,14 @@ internal fun FinanceHost(app: IvyAndroidApp, unlocked: Boolean, content: @Compos
         val destination = com.ivy.navigation.LoanDetailsScreen(id)
         if (app.nav.currentScreen != destination) app.nav.navigateTo(destination)
     }) }
+    val review by app.paymentReview
+    LaunchedEffect(review, unlocked) {
+        val key = review ?: return@LaunchedEffect
+        if (!unlocked) return@LaunchedEffect
+        val message = app.ledger.load<Notice>("sms", key)
+        if (message?.authorization == true && message.status == "review") p.go("teach/$key")
+        app.paymentReview.value = null
+    }
     val route = stack.lastOrNull().orEmpty()
     val recovery = app.vault.prefs
     var welcome by rememberSaveable { mutableStateOf(!recovery.getBoolean("asked", false)

@@ -14,6 +14,7 @@ import javax.inject.Inject
  */
 @HiltAndroidApp
 class IvyAndroidApp : Application(), Configuration.Provider {
+    internal val paymentReview = androidx.compose.runtime.mutableStateOf<String?>(null)
     @Inject lateinit var nav: com.ivy.navigation.Navigation
     @Inject internal lateinit var ledger: com.ivy.wallet.finance.Ledger
     @Inject internal lateinit var vault: com.ivy.wallet.finance.Vault
